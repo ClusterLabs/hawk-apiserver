@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+
+	"github.com/ClusterLabs/hawk-apiserver/internal/crmsh"
 )
 
 func UserCreateHandler(w http.ResponseWriter, r *http.Request) {
@@ -43,7 +45,7 @@ func createACLTarget(w http.ResponseWriter, r *http.Request, run clusterConfigCo
 		fail(422, err)
 		return
 	}
-	if _, err := run(r.Context(), "crm", []string{"configure"}, command); err != nil {
+	if _, err := crmsh.Runner(run).Configure(r.Context(), command); err != nil {
 		fail(422, fmt.Errorf("Unable to create: %s", err))
 		return
 	}

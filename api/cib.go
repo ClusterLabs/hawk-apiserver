@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/ClusterLabs/hawk-apiserver/internal"
+	"github.com/ClusterLabs/hawk-apiserver/internal/cibadmin"
 )
 
 var Routehandler http.Handler // Native monitor/404 fallback, set from main; never Rails.
@@ -79,8 +81,7 @@ type CIB struct {
 }
 
 func GetCIB() (CIB, int, error) {
-	cmd := loggedClusterCommand("cibadmin", "-Ql")
-	output, err := cmd.Output()
+	output, err := loggedCIBAdmin(false).Query(context.Background())
 	if err != nil {
 		pacemakerRC := 0
 		var exitErr *exec.ExitError
@@ -521,8 +522,7 @@ func enrichCloneMetaAttributesWithCibValues(metadata *FullPrimitive_CrmResourceM
 	// Query the clone itself because meta_attributes is optional. Querying the
 	// child element directly makes cibadmin fail for valid clones without one.
 	queryXPath := fmt.Sprintf("/cib/configuration/resources/clone[@id='%s']", cloneID)
-	cmd := loggedClusterCommand("cibadmin", "-Q", "--xpath", queryXPath)
-	out, err := cmd.Output()
+	out, err := loggedCIBAdmin(false).QueryXPath(context.Background(), queryXPath)
 	if err != nil {
 		log.Printf("[enrichCloneMetaAttributesWithCibValues] cibadmin -Q error: %v", err)
 		return err
@@ -548,8 +548,12 @@ func enrichCloneMetaAttributesWithCibValues(metadata *FullPrimitive_CrmResourceM
 }
 
 func enrichPrimitiveMetadataWithCibValues(metadata *FullPrimitive_CrmResourceMetadata, resourceID string) error {
-	return enrichPrimitiveMetadataUsing(metadata, resourceID, func(name string, args []string) ([]byte, error) { return loggedClusterCommand(name, args...).Output() })
+	run := loggedCIBAdmin(false)
+	return enrichPrimitiveMetadataUsing(metadata, resourceID, func(name string, args []string) ([]byte, error) {
+		return run(context.Background(), name, args, "")
+	})
 }
+
 func enrichPrimitiveMetadataUsing(metadata *FullPrimitive_CrmResourceMetadata, resourceID string, run func(string, []string) ([]byte, error)) error {
 	// New primitives use agent defaults without querying a nonexistent CIB object.
 	if resourceID == "" {
@@ -557,7 +561,10 @@ func enrichPrimitiveMetadataUsing(metadata *FullPrimitive_CrmResourceMetadata, r
 	}
 	// 1. Query current XML
 	queryXPath := fmt.Sprintf("/cib/configuration/resources//primitive[@id='%s']", resourceID)
-	out, err := run("cibadmin", []string{"-Q", "--xpath", queryXPath})
+	execute := cibadmin.Runner(func(_ context.Context, name string, args []string, _ string) ([]byte, error) {
+		return run(name, args)
+	})
+	out, err := execute.QueryXPath(context.Background(), queryXPath)
 	if err != nil {
 		log.Printf("[enrichMetadataWithCibValues] cibadmin -Q error: %v", err)
 		return err
@@ -1012,13 +1019,14 @@ func updateOperation(operation Operation, resourceID string) error {
 
 	queryXPath := fmt.Sprintf("//primitive[@id='%s']", resourceID)
 
-	var stderr bytes.Buffer
-	cmd := loggedClusterCommand("cibadmin", "--modify", "--xpath", queryXPath, "--xml-text", xmlStr)
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("%w: %s", err, stderr.String())
+	_, err = loggedCIBAdmin(false).ModifyXPath(context.Background(), queryXPath, xmlStr)
+	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			return fmt.Errorf("%w: %s", err, exitErr.Stderr)
+		}
 	}
-	return nil
+	return err
 }
 
 func deleteOperation(opID string, resourceID string, removeParent bool) ([]byte, error) {
@@ -1028,8 +1036,7 @@ func deleteOperation(opID string, resourceID string, removeParent bool) ([]byte,
 	} else {
 		queryXPath = fmt.Sprintf("//primitive[@id='%s']/operations/op[@id='%s']", resourceID, opID)
 	}
-	cmd := loggedClusterCommand("cibadmin", "--delete", "--xpath", queryXPath)
-	return cmd.CombinedOutput()
+	return loggedCIBAdmin(true).DeleteXPath(context.Background(), queryXPath)
 }
 
 func updateNvpair(nvpair Nvpair, section string, resourceID string, resourceElement string) ([]byte, error) {
@@ -1046,7 +1053,6 @@ func updateNvpair(nvpair Nvpair, section string, resourceID string, resourceElem
 	xmlStr = fmt.Sprintf("<%s id=\"%s\"><%s id=\"%s-%s\">%s</%s></%s>", resourceElement, resourceID, section, resourceID, section, xmlStr, section, resourceElement)
 
 	queryXPath := fmt.Sprintf("//%s[@id='%s']", resourceElement, resourceID) // what about //*[@id='some-id']
-	cmd := loggedClusterCommand("cibadmin", "--modify", "--xpath", queryXPath, "--xml-text", xmlStr)
 	/* TODO!!! if it fails, check that the id is unique.
 	     * I have noticed a bug that id might start with a wrong primitive name like here
 		<resources>
@@ -1072,7 +1078,7 @@ func updateNvpair(nvpair Nvpair, section string, resourceID string, resourceElem
 	      <primitive id="dummy1" class="ocf" provider="pacemaker" type="Dummy"/>
 	    </resources>
 	*/
-	return cmd.CombinedOutput()
+	return loggedCIBAdmin(true).ModifyXPath(context.Background(), queryXPath, xmlStr)
 }
 
 func deleteNvpair(cibAttributeID string, section string, resourceID string, removeParent bool) ([]byte, error) {
@@ -1082,8 +1088,7 @@ func deleteNvpair(cibAttributeID string, section string, resourceID string, remo
 	} else {
 		queryXPath = fmt.Sprintf("//nvpair[@id='%s']", cibAttributeID)
 	}
-	cmd := loggedClusterCommand("cibadmin", "--delete", "--xpath", queryXPath)
-	return cmd.CombinedOutput()
+	return loggedCIBAdmin(true).DeleteXPath(context.Background(), queryXPath)
 }
 
 func applyAttributes(cibAttributes []Nvpair, frontendAttributes []Nvpair, resourceID string, section string, resourceElement string, w http.ResponseWriter) {
@@ -1159,8 +1164,7 @@ func PrimitiveUpdateHandler(w http.ResponseWriter, r *http.Request) {
 
 	// 1. Query current XML
 	queryXPath := fmt.Sprintf("//primitive[@id='%s']", frontendPrimitive.ID)
-	cmd := loggedClusterCommand("cibadmin", "-Q", "--xpath", queryXPath)
-	out, err := cmd.Output()
+	out, err := loggedCIBAdmin(false).QueryXPath(context.Background(), queryXPath)
 	if err != nil {
 		http.Error(w, "Failed to query primitive XML", http.StatusInternalServerError)
 		log.Printf("[PrimitiveUpdateHandler] cibadmin -Q error: %v", err)

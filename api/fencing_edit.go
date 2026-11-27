@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+
+	"github.com/ClusterLabs/hawk-apiserver/internal/cibadmin"
 )
 
 type fencingLevel struct {
@@ -39,7 +41,7 @@ type fencingEditState struct {
 
 func readFencingEdit(ctx context.Context, run clusterConfigCommand) (fencingEditState, error) {
 	state := fencingEditState{Fencing: []fencingLevel{}, Devices: []string{}}
-	data, err := run(ctx, "cibadmin", []string{"-Ql"}, "")
+	data, err := cibadmin.Runner(run).Query(ctx)
 	if err != nil {
 		return state, err
 	}
@@ -198,7 +200,7 @@ func serveFencingEdit(w http.ResponseWriter, r *http.Request, run clusterConfigC
 		// Remove the container too, restoring an absent topology rather than
 		// leaving an empty fencing-topology element in the CIB.
 		if state.Exists {
-			if _, err := run(r.Context(), "cibadmin", []string{"--delete", "--xpath", "/cib/configuration/fencing-topology"}, ""); err != nil {
+			if _, err := cibadmin.Runner(run).DeleteXPath(r.Context(), "/cib/configuration/fencing-topology"); err != nil {
 				fencingError(w, err)
 				return
 			}
@@ -210,13 +212,13 @@ func serveFencingEdit(w http.ResponseWriter, r *http.Request, run clusterConfigC
 			return
 		}
 		if !state.Exists {
-			_, err = run(r.Context(), "cibadmin", []string{"-p", "-c", "--modify"}, "<cib><configuration><fencing-topology/></configuration></cib>")
+			_, err = cibadmin.Runner(run).ModifyOrCreate(r.Context(), "<cib><configuration><fencing-topology/></configuration></cib>")
 			if err != nil {
 				fencingError(w, err)
 				return
 			}
 		}
-		if _, err := run(r.Context(), "cibadmin", []string{"-p", "--replace", "--xpath", "/cib/configuration/fencing-topology"}, string(data)); err != nil {
+		if _, err := cibadmin.Runner(run).ReplaceXPathFromStdin(r.Context(), "/cib/configuration/fencing-topology", string(data)); err != nil {
 			fencingError(w, err)
 			return
 		}

@@ -10,6 +10,7 @@ on:
 env:
   IP_NODE1: 172.17.0.2
   IP_NODE2: 172.17.0.3
+  HAWK_SERVICE: hawk-apiserver.service
 
 jobs:
   build_examiner:
@@ -90,11 +91,11 @@ jobs:
 
       - name: Start hawk-apiserver
         run: |
-          docker exec node1 systemctl enable --now hawk-apiserver.service
+          docker exec node1 systemctl enable --now "$HAWK_SERVICE"
 
       - name: Check status of hawk-apiserver
         run: |
-          docker exec node1 systemctl status --no-pager hawk-apiserver.service
+          docker exec node1 systemctl status --no-pager "$HAWK_SERVICE"
 
       - name: Create a stonith-sbd device
         run: |
@@ -103,6 +104,61 @@ jobs:
       - name: Run the functional test
         run: |
           docker run --rm hawk-examiner -H ${IP_NODE1} -s linux --xvfb
+
+      - name: Cleanup
+        if: always()
+        run: |
+          docker rm -f node1 || true
+
+
+  test_mcp:
+    name: Test MCP on Tumbleweed
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@v4
+
+      - name: Build hawk-node Tumbleweed image
+        run: |
+          docker build --target mcp -t hawk-node -f .github/docker/hawk-node.tumbleweed/Dockerfile .
+
+      - name: Start cluster nodes in containers
+        run: |
+          docker run -d --privileged -h node1 --name node1 --add-host node1:${IP_NODE1} hawk-node
+
+      - name: Copy hawk-apiserver to the node
+        run: |
+          docker cp "$GITHUB_WORKSPACE" node1:/
+
+      - name: Trust copied hawk-apiserver repository
+        run: |
+          docker exec -i node1 git config --global --add safe.directory /hawk-apiserver
+
+      - name: Compile hawk-apiserver
+        run: |
+          docker exec -i node1 bash -c "cd hawk-apiserver && make"
+
+      - name: Install hawk-apiserver in the nodes
+        run: |
+          docker exec -i node1 bash -c "cd hawk-apiserver && make install"
+          docker exec node1 install -d -o hacluster -g haclient -m 0750 /var/lib/hawk /var/lib/hawk/tmp
+          docker exec node1 systemctl daemon-reload
+
+      - name: Initialize container on the node1
+        run: |
+          docker exec node1 crm cluster init -n cluster2 -y
+
+      - name: Start hawk-apiserver
+        run: |
+          docker exec node1 systemctl enable --now "$HAWK_SERVICE"
+
+      - name: Check status of hawk-apiserver
+        run: |
+          docker exec node1 systemctl status --no-pager "$HAWK_SERVICE"
+
+      - name: Run the MCP functional test in node1
+        run: |
+          docker exec --workdir /hawk-apiserver node1 ./test/full-mcp-test.py -s linux
 
       - name: Cleanup
         if: always()

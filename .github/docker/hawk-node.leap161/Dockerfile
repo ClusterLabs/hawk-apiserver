@@ -1,10 +1,11 @@
 FROM docker.io/opensuse/leap:16.1
 
 # Build and runtime dependencies for the standalone Go server and cluster tests.
+# The Leap 16.1 image can be ahead of its repositories; allow dependency downgrades.
 RUN zypper -n refresh \
- && zypper -n install --no-recommends \
+ && zypper -n install --no-recommends --allow-downgrade \
       systemd openssh-server iproute2 \
-      make gcc go pam-devel libpacemaker-devel libqb-devel libxml2-devel git \
+      make gcc go pam-devel pacemaker-devel libqb-devel libxml2-devel git \
       pacemaker corosync crmsh resource-agents openssl sudo sbd graphviz \
  && zypper -n clean -a
 

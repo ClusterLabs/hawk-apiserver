@@ -61,8 +61,8 @@ validCommonName() {
   [ -n "$1" ] && [ "${#1}" -le 48 ]
 }
 
-CN=$(hostname -f)
-validCommonName "$CN" || CN=$(hostname)
+CN=$(hostname -f 2>/dev/null)
+validCommonName "$CN" || CN=$(hostname 2>/dev/null || uname -n)
 validCommonName "$CN" || CN=localhost
 
 if [ -e "$cert_key_file" ]; then

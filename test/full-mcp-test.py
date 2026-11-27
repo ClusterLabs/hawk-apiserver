@@ -1,0 +1,278 @@
+#!/usr/bin/env python3
+"""Smoke-test primitive creation and deletion through Hawk MCP."""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from contextlib import asynccontextmanager
+from datetime import timedelta
+from functools import partial
+from http.cookies import SimpleCookie
+from importlib.util import find_spec
+from pathlib import Path
+from socket import gethostname
+from tempfile import TemporaryFile
+from typing import Any
+from urllib.parse import urlsplit
+from xml.etree import ElementTree
+
+if __name__ == "__main__" and find_spec("mcp") is None:
+    venv = Path(__file__).resolve().parents[1] / ".venv"
+    python = venv / "bin" / "python"
+    if Path(sys.prefix).resolve() != venv and os.access(python, os.X_OK):
+        os.execv(python, [str(python), __file__, *sys.argv[1:]])
+    raise SystemExit("Install the MCP dependencies in the project .venv using tools/requirements-mcp.txt.")
+
+from anyio.from_thread import start_blocking_portal
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+from mcp.types import CallToolResult, TextContent
+
+
+def hawk_session(url: str, certificate: str, password: str, connect_to: str | None) -> str:
+    endpoint = url.rstrip("/") + "/login.json"
+    curl = ["curl", "--silent", "--show-error", "--fail", "--cacert", certificate]
+    if connect_to:
+        curl.extend(["--connect-to", connect_to])
+
+    ready = subprocess.run(
+        curl + ["--max-time", "5", "--output", "/dev/null", "--write-out", "%{http_code}", "--", url.rstrip("/") + "/login"],
+        capture_output=True,
+        text=True,
+    )
+    if ready.returncode != 0 or ready.stdout != "200":
+        detail = ready.stderr.strip() or f"HTTP {ready.stdout}"
+        raise SystemExit(f"Hawk API server is not ready at {url}: {detail}")
+
+    # Use the same Hawk account as the browser functional tests.
+    credentials = {"session": {"username": "hacluster", "password": password}}
+    response = subprocess.run(
+        curl + [
+            "--retry", "10", "--retry-connrefused", "--max-time", "5",
+            "--dump-header", "-", "--output", "/dev/null",
+            "--header", "Content-Type: application/json", "--data", "@-",
+            "--", endpoint,
+        ],
+        input=json.dumps(credentials),
+        capture_output=True,
+        text=True,
+    )
+    if response.returncode != 0:
+        detail = response.stderr.strip() or f"curl exited with status {response.returncode}"
+        raise RuntimeError(f"Hawk login failed: {detail}")
+    for line in response.stdout.splitlines():
+        header, _, value = line.partition(":")
+        if header.lower() == "set-cookie":
+            cookie = SimpleCookie(value.strip())
+            if "hawk_go_session" in cookie:
+                return cookie["hawk_go_session"].value
+    raise RuntimeError("Hawk login did not return a session cookie")
+
+
+ToolCaller = Callable[[str, dict[str, Any]], CallToolResult]
+
+
+def tool_response(invoke: ToolCaller, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    result = invoke(name, arguments)
+    if result.isError:
+        raise RuntimeError(f"{name} failed: {result.content}")
+    response = result.structuredContent
+    if response is None and len(result.content) == 1 and isinstance(result.content[0], TextContent):
+        response = json.loads(result.content[0].text)
+    if not isinstance(response, dict) or response.get("id") != arguments["id"]:
+        raise RuntimeError(f"{name} returned an unexpected response")
+    return response
+
+
+def call_tool(invoke: ToolCaller, name: str, arguments: dict[str, Any]) -> None:
+    response = tool_response(invoke, name, arguments)
+    if response.get("status") != "ok":
+        raise RuntimeError(f"{name} returned an unexpected status")
+
+
+def cluster_status() -> ElementTree.Element:
+    status = subprocess.run(
+        ["crm", "status", "--as-xml"],
+        capture_output=True,
+        check=True,
+        timeout=10,
+    )
+    root = ElementTree.fromstring(status.stdout)
+    if root.tag != "crm_mon":
+        raise RuntimeError(f"Unexpected cluster status XML root: {root.tag}")
+    return root
+
+
+def resource_exists(resource_id: str) -> bool:
+    return any(resource.get("id") == resource_id for resource in cluster_status().findall("./resources//resource"))
+
+
+def online_node() -> str:
+    for node in cluster_status().findall("./nodes/node[@online='true']"):
+        if name := node.get("name"):
+            return name
+    raise RuntimeError("The test requires one online cluster node")
+
+
+def wait_for_resource(resource_id: str, present: bool) -> None:
+    for _ in range(20):
+        exists = resource_exists(resource_id)
+        if exists == present:
+            return
+        time.sleep(1)
+    expected = "present" if present else "absent"
+    raise RuntimeError(f"Expected {resource_id} to be {expected} in crm status --as-xml")
+
+
+def print_pass(message: str) -> None:
+    marker = "\033[32mPASS\033[0m" if sys.stdout.isatty() else "PASS"
+    print(f"{marker}: {message}", flush=True)
+
+
+def test_create_primitive(invoke: ToolCaller, resource_id: str) -> None:
+    call_tool(invoke, "create_configure_primitive", {
+        "id": resource_id,
+        "agent": "ocf:pacemaker:Dummy",
+    })
+
+
+def test_check_primitive_created(resource_id: str) -> None:
+    wait_for_resource(resource_id, present=True)
+    print_pass(f"create_configure_primitive: Created primitive {resource_id} and verified it in cluster status.")
+
+
+def test_delete_primitive(invoke: ToolCaller, resource_id: str) -> None:
+    call_tool(invoke, "delete_configure_primitive", {"id": resource_id})
+
+
+def test_check_primitive_deleted(resource_id: str) -> None:
+    wait_for_resource(resource_id, present=False)
+    print_pass(f"delete_configure_primitive: Deleted primitive {resource_id} and verified it is gone.")
+
+
+def check_location(invoke: ToolCaller, location: dict[str, str]) -> None:
+    actual = tool_response(invoke, "get_configure_location", {"id": location["id"]})
+    for field, value in location.items():
+        if actual.get(field) != value:
+            raise RuntimeError(f"Location {location['id']} returned {field}={actual.get(field)!r}, expected {value!r}")
+
+
+def test_create_location(invoke: ToolCaller, location: dict[str, str]) -> None:
+    call_tool(invoke, "create_configure_location", location)
+    check_location(invoke, location)
+    print_pass(f"create_configure_location: Created location {location['id']} on {location['node']} with score {location['score']}.")
+
+
+def test_update_location(invoke: ToolCaller, location: dict[str, str]) -> None:
+    call_tool(invoke, "update_configure_location", location)
+    check_location(invoke, location)
+    print_pass(f"update_configure_location: Updated location {location['id']} to score {location['score']}.")
+
+
+def check_location_deleted(invoke: ToolCaller, location_id: str) -> None:
+    result = invoke("get_configure_location", {"id": location_id})
+    if not result.isError or not any(
+        isinstance(item, TextContent) and "Hawk returned HTTP 404:" in item.text
+        for item in result.content
+    ):
+        raise RuntimeError(f"Expected location {location_id} to return HTTP 404")
+
+
+def test_delete_location(invoke: ToolCaller, location_id: str) -> None:
+    call_tool(invoke, "delete_configure_location", {"id": location_id})
+    check_location_deleted(invoke, location_id)
+    print_pass(f"delete_configure_location: Deleted location {location_id} and verified it is gone.")
+
+
+def test_update_primitive(invoke: ToolCaller, resource_id: str) -> None:
+    changes = {"resource-stickiness": "50"}
+    call_tool(invoke, "update_configure_primitive", {"id": resource_id, "meta": changes})
+    primitive = tool_response(invoke, "get_configure_primitive", {"id": resource_id})
+    score = primitive.get("meta", {}).get("resource-stickiness")
+    if score != changes["resource-stickiness"] or primitive.get("agent") != "ocf:pacemaker:Dummy":
+        raise RuntimeError(f"Primitive {resource_id} did not retain its agent and apply resource-stickiness")
+    print_pass(f"update_configure_primitive: Updated {resource_id} resource-stickiness to {score}.")
+
+
+def test_check_remaining_location_deleted(invoke: ToolCaller, location_id: str) -> None:
+    check_location_deleted(invoke, location_id)
+    print_pass(f"get_configure_location: Verified the remaining location {location_id} was removed with the primitive.")
+
+
+def hawk_environment(password: str) -> dict[str, str]:
+    env = {
+        **os.environ,
+        "HAWK_URL": os.environ.get("HAWK_URL", f"https://{gethostname()}:7630"),
+        "CURL_CA_BUNDLE": os.environ.get("CURL_CA_BUNDLE", "/etc/hawk/hawk.pem"),
+    }
+    target = urlsplit(env["HAWK_URL"])
+    port = target.port or 443
+    tls_host = target.hostname
+    if not tls_host:
+        raise SystemExit("HAWK_URL must include a hostname.")
+    if ":" in tls_host:
+        tls_host = f"[{tls_host}]"
+    env["HAWK_CONNECT_TO"] = f"{tls_host}:{port}:127.0.0.1:{port}"
+    env["HAWK_SESSION"] = hawk_session(
+        env["HAWK_URL"], env["CURL_CA_BUNDLE"], password, env.get("HAWK_CONNECT_TO")
+    )
+    return env
+
+
+@asynccontextmanager
+async def open_mcp_session(server: StdioServerParameters):
+    with TemporaryFile(mode="w+t", encoding="utf-8", errors="replace") as log:
+        try:
+            async with stdio_client(server, errlog=log) as (reader, writer):
+                async with ClientSession(reader, writer, read_timeout_seconds=timedelta(seconds=60)) as client:
+                    await client.initialize()
+                    yield client
+        except Exception:
+            log.seek(0)
+            if output := log.read().strip():
+                print(output, file=sys.stderr)
+            raise
+
+
+def run_tests(password: str) -> None:
+    resource_id = os.environ.get("MCP_TEST_RESOURCE_ID", "dummy1")
+    env = hawk_environment(password)
+    node = online_node()
+    first = {"id": f"{resource_id}-loc1", "resource_id": resource_id, "node": node, "score": "100"}
+    second = {**first, "id": f"{resource_id}-loc2", "score": "300"}
+    wrapper = Path(__file__).resolve().parents[1] / "tools" / "hawk-resource-mcp.py"
+    server = StdioServerParameters(command=sys.executable, args=[str(wrapper)], env=env)
+    with start_blocking_portal() as portal:
+        with portal.wrap_async_context_manager(open_mcp_session(server)) as client:
+            invoke = partial(portal.call, client.call_tool)
+            run_resource_tests(invoke, resource_id, first, second)
+
+
+def run_resource_tests(invoke: ToolCaller, resource_id: str, first: dict[str, str], second: dict[str, str]) -> None:
+    test_create_primitive(invoke, resource_id)
+    try:
+        test_check_primitive_created(resource_id)
+        test_create_location(invoke, first)
+        test_update_location(invoke, {**first, "score": "200"})
+        test_create_location(invoke, second)
+        test_delete_location(invoke, first["id"])
+        test_update_primitive(invoke, resource_id)
+    finally:
+        test_delete_primitive(invoke, resource_id)
+    test_check_primitive_deleted(resource_id)
+    test_check_remaining_location_deleted(invoke, second["id"])
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("-s", metavar="PASSWORD", required=True, help="Hawk password for hacluster")
+    arguments = parser.parse_args()
+    run_tests(arguments.s)
+
+
+if __name__ == "__main__":
+    main()
