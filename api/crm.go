@@ -69,16 +69,17 @@ type CrmGroup struct {
 }
 
 type CrmClone struct {
-	ID             string   `xml:"id,attr"`
-	MultiState     bool     `xml:"multi_state,attr"`
-	Unique         bool     `xml:"unique,attr"`
-	Maintenance    bool     `xml:"maintenance,attr"`
-	Managed        bool     `xml:"managed,attr"`
-	Disabled       bool     `xml:"disabled,attr"`
-	Failed         bool     `xml:"failed,attr"`
-	FailureIgnored bool     `xml:"failure_ignored,attr"`
-	TargetRole     string   `xml:"target_role,attr"`
-	Resources      []CrmRsc `xml:"resource"`
+	ID             string     `xml:"id,attr"`
+	MultiState     bool       `xml:"multi_state,attr"`
+	Unique         bool       `xml:"unique,attr"`
+	Maintenance    bool       `xml:"maintenance,attr"`
+	Managed        bool       `xml:"managed,attr"`
+	Disabled       bool       `xml:"disabled,attr"`
+	Failed         bool       `xml:"failed,attr"`
+	FailureIgnored bool       `xml:"failure_ignored,attr"`
+	TargetRole     string     `xml:"target_role,attr"`
+	Resources      []CrmRsc   `xml:"resource"`
+	Groups         []CrmGroup `xml:"group" json:",omitempty"`
 }
 
 type CrmRscNode struct {
@@ -669,18 +670,28 @@ func ResourceClearHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func FetchCrmStatus(w http.ResponseWriter, r *http.Request) {
-	CrmStatus, pacemakerRC, err := GetCrmStatus()
-	if err != nil {
-		if pacemakerRC == 102 {
-			http.Error(w, "Pacemaker cluster is offline: "+err.Error(), http.StatusServiceUnavailable)
-			return
-		}
-		http.Error(w, "Failed to get crm status: "+err.Error(), http.StatusInternalServerError)
-		return
+	status, ok := readCrmStatus(w)
+	if ok {
+		writeCrmStatus(w, status)
 	}
+}
 
+func readCrmStatus(w http.ResponseWriter) (CrmStatus, bool) {
+	status, pacemakerRC, err := GetCrmStatus()
+	if err == nil {
+		return status, true
+	}
+	if pacemakerRC == 102 {
+		http.Error(w, "Pacemaker cluster is offline: "+err.Error(), http.StatusServiceUnavailable)
+	} else {
+		http.Error(w, "Failed to get crm status: "+err.Error(), http.StatusInternalServerError)
+	}
+	return CrmStatus{}, false
+}
+
+func writeCrmStatus(w http.ResponseWriter, status any) {
 	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(CrmStatus); err != nil {
+	if err := json.NewEncoder(w).Encode(status); err != nil {
 		log.Printf("[FetchCrmStatus] JSON encode error: %v", err)
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 	}
