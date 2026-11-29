@@ -8,8 +8,11 @@ import (
 	"io"
 	"net/http"
 	"sort"
-	"strconv"
 	"strings"
+
+	"github.com/ClusterLabs/hawk-apiserver/internal/cibadmin"
+	"github.com/ClusterLabs/hawk-apiserver/internal/crmsh"
+	"github.com/ClusterLabs/hawk-apiserver/internal/pacemaker"
 )
 
 type aclRoleRule struct {
@@ -43,30 +46,15 @@ type aclRolesState struct {
 
 func loadACLRoles(ctx context.Context, run clusterConfigCommand) (aclRolesState, error) {
 	state := aclRolesState{Roles: []aclRole{}, Targets: []aclTarget{}}
-	features, err := run(ctx, "pacemakerd", []string{"-F"}, "")
+	supported, err := pacemaker.Runner(run).SupportsACL(ctx)
 	if err != nil {
 		return state, err
 	}
-	for _, feature := range strings.Fields(string(features)) {
-		if feature == "acls" {
-			state.Supported = true
-		}
-	}
-	// Since Pacemaker 2.1.0 ACL support is unconditional and the feature
-	// flag is no longer reported. Match Ruby's version fallback.
-	fields := strings.Fields(string(features))
-	if !state.Supported && len(fields) > 1 {
-		version := strings.Split(strings.Split(fields[1], "+")[0], ".")
-		if len(version) >= 2 {
-			major, majorErr := strconv.Atoi(version[0])
-			minor, minorErr := strconv.Atoi(version[1])
-			state.Supported = majorErr == nil && minorErr == nil && (major > 2 || major == 2 && minor >= 1)
-		}
-	}
+	state.Supported = supported
 	if !state.Supported {
 		return state, nil
 	}
-	data, err := run(ctx, "cibadmin", []string{"-Ql"}, "")
+	data, err := cibadmin.Runner(run).Query(ctx)
 	if err != nil {
 		return state, err
 	}
@@ -295,7 +283,7 @@ func deleteACLRecord(w http.ResponseWriter, r *http.Request, run clusterConfigCo
 		_ = json.NewEncoder(w).Encode(map[string]string{"error": missing})
 		return
 	}
-	if _, err := run(r.Context(), "crm", []string{"--force", "configure", "delete", request.ID}, ""); err != nil {
+	if _, err := crmsh.Runner(run).Execute(r.Context(), []string{"--force", "configure", "delete", request.ID}, ""); err != nil {
 		w.WriteHeader(422)
 		_ = json.NewEncoder(w).Encode(map[string]string{"error": fmt.Sprintf("Error deleting %s: %s", request.ID, err)})
 		return

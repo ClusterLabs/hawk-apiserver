@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/ClusterLabs/hawk-apiserver/internal/crmsh"
 	log "github.com/sirupsen/logrus"
 )
 
@@ -77,7 +77,7 @@ func NewDashboardConfigStore(path string) *DashboardConfigStore {
 	return &DashboardConfigStore{path: path, copyCluster: func(path string) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		output, err := exec.CommandContext(ctx, "/usr/sbin/crm", "cluster", "copy", path).CombinedOutput()
+		output, err := crmsh.CopyClusterFile(ctx, path)
 		if err != nil {
 			return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(output)))
 		}

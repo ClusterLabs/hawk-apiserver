@@ -8,6 +8,9 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/ClusterLabs/hawk-apiserver/internal/cibadmin"
+	"github.com/ClusterLabs/hawk-apiserver/internal/crmsh"
 )
 
 type colocationSet struct {
@@ -272,7 +275,7 @@ func readColocationUsing(ctx context.Context, id string, run clusterConfigComman
 	if !groupID.MatchString(id) {
 		return colocationCreate{}, fmt.Errorf("Invalid ID")
 	}
-	data, err := run(ctx, "cibadmin", []string{"-Q", "--xpath", "//constraints/rsc_colocation[@id='" + id + "']"}, "")
+	data, err := cibadmin.Runner(run).QueryXPath(ctx, "//constraints/rsc_colocation[@id='"+id+"']")
 	if err != nil {
 		return colocationCreate{}, fmt.Errorf("Unable to read colocation constraint: %w", err)
 	}
@@ -298,7 +301,7 @@ func runColocationUpdate(ctx context.Context, args ...string) error {
 }
 func runColocationUpdateUsing(ctx context.Context, run clusterConfigCommand, args ...string) error {
 	// Tokens are validated by colocationCreateArgs before reaching this runner.
-	out, err := run(ctx, "crm", []string{"-F", "configure", "load", "update", "-"}, strings.Join(args[1:], " ")+"\n")
+	out, err := crmsh.Runner(run).LoadUpdate(ctx, strings.Join(args[1:], " ")+"\n")
 	if err != nil {
 		return fmt.Errorf("%s: %w", strings.TrimSpace(string(out)), err)
 	}

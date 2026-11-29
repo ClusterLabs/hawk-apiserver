@@ -2,10 +2,16 @@
 
 import json
 import os
-import subprocess
+import sys
+from pathlib import Path
 from urllib.parse import urlencode
 
 from mcp.server.fastmcp import FastMCP
+
+# Direct script execution puts tools/ on sys.path. Load the shared helper
+# relative to this file so launching from another working directory still works.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from internal.utils.curl import request
 
 mcp = FastMCP("Hawk sandbox")
 
@@ -19,23 +25,19 @@ def call(
 ) -> dict:
     url = os.environ["HAWK_URL"].rstrip("/")
     session = os.environ["HAWK_SESSION"]
-    args = ["curl", "--silent", "--show-error", "--max-time", "60"]
-    if connect_to := os.getenv("HAWK_CONNECT_TO"):
-        args += ["--connect-to", connect_to]
     endpoint = f"{url}/api/mcp/v1/{group}/{action}"
     if query:
         endpoint += "?" + urlencode(query)
-    if payload is not None:
-        args += ["--data", json.dumps(payload)]
-    result = subprocess.run(
-        args + ["--header", "@-", "--write-out", "\n%{http_code}", endpoint],
-        input=f"Cookie: hawk_go_session={session}\nContent-Type: application/json\nAccept: application/json\n",
-        capture_output=True,
-        text=True,
+    body, status = request(
+        endpoint,
+        {
+            "Cookie": f"hawk_go_session={session}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
+        data=json.dumps(payload) if payload is not None else None,
+        connect_to=os.getenv("HAWK_CONNECT_TO"),
     )
-    if result.returncode:
-        raise RuntimeError(result.stderr.strip())
-    body, _, status = result.stdout.rpartition("\n")
     if not status.startswith("2"):
         raise RuntimeError(f"Hawk returned HTTP {status}: {body.strip()}")
     return json.loads(body)
@@ -100,6 +102,12 @@ def resource_status(resource_id: str | None = None) -> dict:
     """Show live status for all resources, or filter by an exact resource ID."""
     query = {"resource_id": resource_id} if resource_id is not None else None
     return call("status", query=query)
+
+
+@mcp.tool()
+def resource_constraints(resource_id: str) -> dict:
+    """Show the placement constraints and dependencies for the named resource."""
+    return call("constraints", query={"resource_id": resource_id})
 
 
 @mcp.tool()

@@ -7,6 +7,9 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/ClusterLabs/hawk-apiserver/internal/cibadmin"
+	"github.com/ClusterLabs/hawk-apiserver/internal/crmsh"
 )
 
 var configCollections = []string{"resources", "constraints", "nodes", "tags", "alerts", "fencing"}
@@ -85,7 +88,7 @@ func configAlert(node configXMLNode) map[string]any {
 	return map[string]any{"id": node.attr("id"), "value": node.attr("value"), "path": node.attr("path"), "meta": configPairs(node, "meta_attributes"), "attributes": configPairs(node, "instance_attributes")}
 }
 func readConfigTree(ctx context.Context, run clusterConfigCommand) (configXMLNode, []byte, error) {
-	raw, err := run(ctx, "cibadmin", []string{"-Ql"}, "")
+	raw, err := cibadmin.Runner(run).Query(ctx)
 	if err != nil {
 		return configXMLNode{}, nil, err
 	}
@@ -290,7 +293,7 @@ func configAction(w http.ResponseWriter, r *http.Request, ctx context.Context, r
 		args = []string{"-D", "plain", "configure", "rename", id, input.NewID}
 		message = "Successfully renamed " + id + " to " + input.NewID
 	}
-	if _, err := run(ctx, "crm", args, ""); err != nil {
+	if _, err := crmsh.Runner(run).Execute(ctx, args, ""); err != nil {
 		batchError(w, 500, err)
 		return
 	}

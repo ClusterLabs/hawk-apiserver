@@ -1,12 +1,14 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"encoding/xml"
 	"log"
 	"net/http"
-	"os/exec"
 	"strings"
+
+	"github.com/ClusterLabs/hawk-apiserver/internal/pacemaker"
 )
 
 /***************************************************
@@ -61,10 +63,7 @@ type Action struct {
 }
 
 func getResourceMetadata(resourceAgent string) (CrmResourceMetadata, error) {
-	//var cmd *exec.Cmd
-	cmd := exec.Command("crm_resource", "--show-metadata", resourceAgent)
-
-	out, err := cmd.Output()
+	out, err := pacemaker.ResourceMetadata(context.Background(), resourceAgent)
 	if err != nil {
 		return CrmResourceMetadata{}, err
 	}
@@ -77,23 +76,7 @@ func getResourceMetadata(resourceAgent string) (CrmResourceMetadata, error) {
 
 	// Additional handling for stonith agents
 	if strings.HasPrefix(resourceAgent, "stonith:") {
-
-		stonithPaths := []string{
-			"/usr/libexec/pacemaker/pacemaker-fenced",
-			"/usr/lib/pacemaker/pacemaker-fenced",
-		}
-
-		var stonithOut []byte
-		var stonithErr error
-
-		for _, p := range stonithPaths {
-			cmd = exec.Command(p, "metadata")
-			stonithOut, stonithErr = cmd.Output()
-			if stonithErr == nil {
-				break // Success → stop trying
-			}
-		}
-
+		stonithOut, stonithErr := pacemaker.FencingMetadata(context.Background())
 		if stonithErr != nil {
 			log.Printf("warning: failed to fetch stonith metadata: %v", stonithErr)
 			return metadata, stonithErr

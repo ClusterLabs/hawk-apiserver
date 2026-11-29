@@ -1,12 +1,15 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
 	"log"
 	"net"
 	"net/http"
+
+	"github.com/ClusterLabs/hawk-apiserver/internal/crmsh"
 )
 
 type NameValue struct {
@@ -95,8 +98,7 @@ func parseIDandAgent(w http.ResponseWriter, r *http.Request) (string, string) {
 func fetchShortPrimitiveFromCib(ResourceID string) (Primitive, error) {
 	// 1. Query current XML
 	queryXPath := fmt.Sprintf("//primitive[@id='%s']", ResourceID)
-	cmd := loggedClusterCommand("cibadmin", "-Q", "--xpath", queryXPath)
-	out, err := cmd.Output()
+	out, err := loggedCIBAdmin(false).QueryXPath(context.Background(), queryXPath)
 	if err != nil {
 		log.Printf("[fetchShortPrimitiveFromCib] cibadmin -Q error: %v", err)
 		return Primitive{}, err
@@ -115,8 +117,7 @@ func fetchShortPrimitiveFromCib(ResourceID string) (Primitive, error) {
 func fetchCloneFromCib(CloneID string) (Clone, error) {
 	// 1. Query current XML
 	queryXPath := fmt.Sprintf("//clone[@id='%s']", CloneID)
-	cmd := loggedClusterCommand("cibadmin", "-Q", "--xpath", queryXPath)
-	out, err := cmd.Output()
+	out, err := loggedCIBAdmin(false).QueryXPath(context.Background(), queryXPath)
 	if err != nil {
 		log.Printf("[fetchCloneFromCib] cibadmin -Q error: %v", err)
 		return Clone{}, err
@@ -494,8 +495,7 @@ func SubmitResourceUtilizations(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if utilFound == false {
-			cmd := loggedClusterCommand("crm", "resource", "utilization", thisResource.ID, "delete", utilizations.Name)
-			_, err := cmd.Output()
+			_, err := crmsh.ResourceUtilization(crmOperationContext(r.Context()), thisResource.ID, crmsh.AttributeChange{Action: crmsh.AttributeDelete, Name: utilizations.Name})
 			if err != nil {
 				http.Error(w, "Failed to set utilization", http.StatusInternalServerError)
 				log.Printf("[SubmitResourceUtilizations] 'crm node utilization set' error: %v", err)
@@ -506,8 +506,7 @@ func SubmitResourceUtilizations(w http.ResponseWriter, r *http.Request) {
 
 	// 2. Add + Update attributes
 	for _, frontendNvpair := range frontendNode.Nvpairs {
-		cmd := loggedClusterCommand("crm", "resource", "utilization", thisResource.ID, "set", frontendNvpair.Name, frontendNvpair.Value)
-		_, err := cmd.Output()
+		_, err := crmsh.ResourceUtilization(crmOperationContext(r.Context()), thisResource.ID, crmsh.AttributeChange{Action: crmsh.AttributeSet, Name: frontendNvpair.Name, Value: &frontendNvpair.Value})
 		if err != nil {
 			http.Error(w, "Failed to set utilization", http.StatusInternalServerError)
 			log.Printf("[SubmitResourceUtilizations] 'crm node utilization %s set' error: %v", thisResource.ID, err)
@@ -599,8 +598,7 @@ func SubmitNodeAttributes(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if utilFound == false {
-			cmd := loggedClusterCommand("crm", "node", "attribute", thisNode.Uname, "delete", attributes.Name)
-			_, err := cmd.Output()
+			_, err := crmsh.NodeAttribute(crmOperationContext(r.Context()), thisNode.Uname, crmsh.AttributeChange{Action: crmsh.AttributeDelete, Name: attributes.Name})
 			if err != nil {
 				http.Error(w, "Failed to set utilization", http.StatusInternalServerError)
 				log.Printf("[SubmitNodeAttibutes] 'crm node utilization set' error: %v", err)
@@ -611,8 +609,7 @@ func SubmitNodeAttributes(w http.ResponseWriter, r *http.Request) {
 
 	// 2. Add + Update attributes
 	for _, frontendNvpair := range frontendNode.Nvpairs {
-		cmd := loggedClusterCommand("crm", "node", "attribute", thisNode.Uname, "set", frontendNvpair.Name, frontendNvpair.Value)
-		_, err := cmd.Output()
+		_, err := crmsh.NodeAttribute(crmOperationContext(r.Context()), thisNode.Uname, crmsh.AttributeChange{Action: crmsh.AttributeSet, Name: frontendNvpair.Name, Value: &frontendNvpair.Value})
 		if err != nil {
 			http.Error(w, "Failed to set utilization", http.StatusInternalServerError)
 			log.Printf("[SubmitNodeAttibutes] 'crm node utilization %s set' error: %v", thisNode.Uname, err)
@@ -704,8 +701,7 @@ func SubmitNodeUtilizations(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if utilFound == false {
-			cmd := loggedClusterCommand("crm", "node", "utilization", thisNode.Uname, "delete", utilization.Name)
-			_, err := cmd.Output()
+			_, err := crmsh.NodeUtilization(crmOperationContext(r.Context()), thisNode.Uname, crmsh.AttributeChange{Action: crmsh.AttributeDelete, Name: utilization.Name})
 			if err != nil {
 				http.Error(w, "Failed to set utilization", http.StatusInternalServerError)
 				log.Printf("[SubmitNodeUtilizations] 'crm node utilization set' error: %v", err)
@@ -716,8 +712,7 @@ func SubmitNodeUtilizations(w http.ResponseWriter, r *http.Request) {
 
 	// 2. Add + Update utilizations
 	for _, frontendNvpair := range frontendNode.Nvpairs {
-		cmd := loggedClusterCommand("crm", "node", "utilization", thisNode.Uname, "set", frontendNvpair.Name, frontendNvpair.Value)
-		_, err := cmd.Output()
+		_, err := crmsh.NodeUtilization(crmOperationContext(r.Context()), thisNode.Uname, crmsh.AttributeChange{Action: crmsh.AttributeSet, Name: frontendNvpair.Name, Value: &frontendNvpair.Value})
 		if err != nil {
 			http.Error(w, "Failed to set utilization", http.StatusInternalServerError)
 			log.Printf("[SubmitNodeUtilizations] 'crm node utilization %s set' error: %v", thisNode.Uname, err)

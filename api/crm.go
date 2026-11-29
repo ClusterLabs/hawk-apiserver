@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/ClusterLabs/hawk-apiserver/internal/crmsh"
 )
 
 /***************************
@@ -251,7 +253,7 @@ func NodeMaintenanceOnHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	crmExecute(w, []string{"--force", "node", "maintenance", nodeName},
+	writeCrmResult(w, crmsh.NodeMaintenance(crmOperationContext(r.Context()), true, nodeName),
 		fmt.Sprintf("Node %s is in maintenance mode", nodeName),
 	)
 }
@@ -265,7 +267,7 @@ func NodeMaintenanceOffHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	crmExecute(w, []string{"--force", "node", "ready", nodeName},
+	writeCrmResult(w, crmsh.NodeMaintenance(crmOperationContext(r.Context()), false, nodeName),
 		fmt.Sprintf("Node %s is no more in maintenance mode", nodeName),
 	)
 }
@@ -279,7 +281,7 @@ func NodeStandbyOnHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	crmExecute(w, []string{"--force", "node", "standby", nodeName},
+	writeCrmResult(w, crmsh.NodeStandby(crmOperationContext(r.Context()), true, crmsh.StandbyOptions{Nodes: []string{nodeName}}),
 		fmt.Sprintf("Node %s is in standby mode", nodeName),
 	)
 }
@@ -293,8 +295,7 @@ func NodeStandbyOffHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	crmArgs := []string{"--force", "node", "online", nodeName}
-	crmExecute(w, crmArgs, "Node is online")
+	writeCrmResult(w, crmsh.NodeStandby(crmOperationContext(r.Context()), false, crmsh.StandbyOptions{Nodes: []string{nodeName}}), "Node is online")
 }
 
 func NodeFenceHandler(w http.ResponseWriter, r *http.Request) {
@@ -306,8 +307,7 @@ func NodeFenceHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	crmArgs := []string{"--force", "node", "fence", nodeName}
-	crmExecute(w, crmArgs, "Node is fenced")
+	writeCrmResult(w, crmsh.NodeFence(crmOperationContext(r.Context()), nodeName), "Node is fenced")
 }
 
 func NodeClearstateHandler(w http.ResponseWriter, r *http.Request) {
@@ -319,19 +319,19 @@ func NodeClearstateHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	crmArgs := []string{"--force", "node", "clearstate", nodeName}
-	crmExecute(w, crmArgs, "Node is fenced")
+	writeCrmResult(w, crmsh.NodeClearstate(crmOperationContext(r.Context()), nodeName), "Node is fenced")
 }
 
 func crmExecute(w http.ResponseWriter, crmArgs []string, successMessage string) {
 	cmd := loggedClusterCommand("/usr/sbin/crm", crmArgs...)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-
 	_, err := cmd.Output()
+	writeCrmResult(w, err, successMessage)
+}
+
+func writeCrmResult(w http.ResponseWriter, err error, successMessage string) {
 	if err != nil {
-		http.Error(w, stderr.String(), http.StatusInternalServerError)
-		log.Printf("[crmExecute] crm %s error: %v", strings.Join(crmArgs, " "), err)
+		http.Error(w, crmErrorText(err), http.StatusInternalServerError)
+		log.Printf("crm command failed: %v", err)
 		return
 	}
 
@@ -371,7 +371,7 @@ func createPrimitive(w http.ResponseWriter, r *http.Request, frontendPrimitive P
 		createPrimitiveInGroup(w, r, frontendPrimitive, run, base)
 		return
 	}
-	if _, err := run(r.Context(), "crm", primitiveCreateArgs(frontendPrimitive), ""); err != nil {
+	if _, err := crmsh.Runner(run).Execute(r.Context(), primitiveCreateArgs(frontendPrimitive), ""); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -497,7 +497,7 @@ func createClone(w http.ResponseWriter, r *http.Request, clone Clone,
 		http.Error(w, "Child is no longer available: "+clone.ChildResource, http.StatusConflict)
 		return
 	}
-	if _, err := run(r.Context(), "crm", cloneCreateArgs(clone), ""); err != nil {
+	if _, err := crmsh.Runner(run).Execute(r.Context(), cloneCreateArgs(clone), ""); err != nil {
 		http.Error(w, "Unable to create: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -544,7 +544,7 @@ func ResourceStartHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	crmExecute(w, []string{"--force", "resource", "start", ResourceID},
+	writeCrmResult(w, crmsh.ResourceStart(crmOperationContext(r.Context()), ResourceID),
 		fmt.Sprintf("Primitive %s started", ResourceID),
 	)
 }
@@ -558,7 +558,7 @@ func ResourceStopHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	crmExecute(w, []string{"--force", "resource", "stop", ResourceID},
+	writeCrmResult(w, crmsh.ResourceStop(crmOperationContext(r.Context()), ResourceID),
 		fmt.Sprintf("Primitive %s stopped", ResourceID),
 	)
 }
@@ -572,7 +572,7 @@ func ClonePromoteHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	crmExecute(w, []string{"--force", "resource", "promote", ResourceID},
+	writeCrmResult(w, crmsh.ResourcePromote(crmOperationContext(r.Context()), ResourceID),
 		fmt.Sprintf("Primitive %s promoted", ResourceID),
 	)
 }
@@ -586,7 +586,7 @@ func CloneDemoteHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	crmExecute(w, []string{"--force", "resource", "demote", ResourceID},
+	writeCrmResult(w, crmsh.ResourceDemote(crmOperationContext(r.Context()), ResourceID),
 		fmt.Sprintf("Primitive %s demoted", ResourceID),
 	)
 }
@@ -600,7 +600,7 @@ func ResourceMaintenanceOnHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	crmExecute(w, []string{"--force", "resource", "maintenance", ResourceID},
+	writeCrmResult(w, crmsh.ResourceMaintenance(crmOperationContext(r.Context()), ResourceID, true),
 		fmt.Sprintf("Primitive %s is in maintenance mode", ResourceID),
 	)
 }
@@ -614,7 +614,7 @@ func ResourceMaintenanceOffHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	crmExecute(w, []string{"--force", "resource", "maintenance", ResourceID, "off"},
+	writeCrmResult(w, crmsh.ResourceMaintenance(crmOperationContext(r.Context()), ResourceID, false),
 		fmt.Sprintf("Primitive %s is no more in maintenance mode", ResourceID),
 	)
 }
@@ -632,7 +632,7 @@ func ResourceMigrateHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Destination can be emtpy (Migrate resource --> "Away from current node")
-	crmExecute(w, []string{"--force", "resource", "migrate", pair.ResourceID, pair.Destination},
+	writeCrmResult(w, crmsh.ResourceMove(crmOperationContext(r.Context()), pair.ResourceID, crmsh.PlacementOptions{Node: pair.Destination, Force: true}),
 		fmt.Sprintf("Primitive %s is migrated", pair.ResourceID),
 	)
 }
@@ -649,8 +649,11 @@ func ResourceCleanupHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Destination can be emtpy
-	crmExecute(w, []string{"--force", "resource", "cleanup", pair.ResourceID, pair.Destination},
+	if strings.TrimSpace(pair.ResourceID) == "" {
+		http.Error(w, "Resource ID is required", http.StatusBadRequest)
+		return
+	}
+	writeCrmResult(w, crmsh.ResourceCleanup(crmOperationContext(r.Context()), crmsh.ResourceSelection{ResourceID: pair.ResourceID, Node: pair.Destination}, false),
 		fmt.Sprintf("Primitive %s is cleaned up", pair.ResourceID),
 	)
 }
@@ -664,7 +667,7 @@ func ResourceClearHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	crmExecute(w, []string{"--force", "resource", "clear", ResourceID},
+	writeCrmResult(w, crmsh.ResourceClear(crmOperationContext(r.Context()), ResourceID),
 		fmt.Sprintf("Primitive %s is cleared", ResourceID),
 	)
 }
