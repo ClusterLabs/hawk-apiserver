@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 	"unicode"
 
 	"github.com/ClusterLabs/hawk-apiserver/api"
+	"github.com/ClusterLabs/hawk-apiserver/internal/crmsh"
 )
 
 func registerMCPRoutes(mux *http.ServeMux) {
@@ -22,11 +24,33 @@ func registerMCPRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/mcp/v1/resources/cleanup", methodOnly(http.MethodPost, authMiddleware(api.ResourceCleanupHandler)))
 	mux.HandleFunc("/api/mcp/v1/resources/clear", methodOnly(http.MethodPost, authMiddleware(api.ResourceClearHandler)))
 	mux.HandleFunc("/api/mcp/v1/resources/status", methodOnly(http.MethodGet, authMiddleware(api.MCPResourceStatusHandler)))
+	mux.HandleFunc("/api/mcp/v1/resources/constraints", methodOnly(http.MethodGet, authMiddleware(mcpResourceConstraints)))
 	mux.HandleFunc("/api/mcp/v1/nodes/status", methodOnly(http.MethodGet, authMiddleware(api.MCPNodeStatusHandler)))
 	mux.HandleFunc("/api/mcp/v1/nodes/standby-on", methodOnly(http.MethodPost, authMiddleware(namedNodeOnly(api.NodeStandbyOnHandler))))
 	mux.HandleFunc("/api/mcp/v1/nodes/standby-off", methodOnly(http.MethodPost, authMiddleware(namedNodeOnly(api.NodeStandbyOffHandler))))
 	mux.HandleFunc("/api/mcp/v1/nodes/maintenance-on", methodOnly(http.MethodPost, authMiddleware(namedNodeOnly(api.NodeMaintenanceOnHandler))))
 	mux.HandleFunc("/api/mcp/v1/nodes/maintenance-off", methodOnly(http.MethodPost, authMiddleware(namedNodeOnly(api.NodeMaintenanceOffHandler))))
+}
+
+func mcpResourceConstraints(w http.ResponseWriter, r *http.Request) {
+	resourceID := r.URL.Query().Get("resource_id")
+	if strings.TrimSpace(resourceID) == "" {
+		http.Error(w, "Resource ID is required", http.StatusBadRequest)
+		return
+	}
+
+	constraints, err := crmsh.ResourceConstraints(r.Context(), resourceID)
+	if err != nil {
+		log.Printf("MCP resource constraints: %v", err)
+		http.Error(w, "Failed to read resource constraints", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]string{
+		"resource_id": resourceID,
+		"constraints": constraints,
+	})
 }
 
 func methodOnly(method string, next http.HandlerFunc) http.HandlerFunc {

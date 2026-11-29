@@ -12,6 +12,9 @@ import (
 	"os/exec"
 	"sort"
 	"strings"
+
+	"github.com/ClusterLabs/hawk-apiserver/internal/cibadmin"
+	"github.com/ClusterLabs/hawk-apiserver/internal/pacemaker"
 )
 
 type clusterConfigCommand func(context.Context, string, []string, string) ([]byte, error)
@@ -113,7 +116,7 @@ func clusterPropertyOptions(data []byte, includeHidden ...bool) ([]SelectOption,
 	return options, nil
 }
 func loadClusterPropertyOptions(ctx context.Context, run clusterConfigCommand) ([]SelectOption, error) {
-	out, err := run(ctx, "crm_attribute", []string{"--list-options=cluster", "--all", "--output-as=xml"}, "")
+	out, err := pacemaker.Runner(run).ClusterOptions(ctx)
 	if err == nil {
 		options, parseErr := clusterPropertyOptions(out, true)
 		if parseErr == nil && len(options) > 0 {
@@ -176,7 +179,7 @@ func loadClusterConfig(ctx context.Context, run clusterConfigCommand) (clusterCo
 	if err != nil {
 		return state, err
 	}
-	out, err := run(ctx, "cibadmin", []string{"-Ql"}, "")
+	out, err := cibadmin.Runner(run).Query(ctx)
 	if err != nil {
 		return state, err
 	}
@@ -273,10 +276,7 @@ func loadClusterConfig(ctx context.Context, run clusterConfigCommand) (clusterCo
 	return state, nil
 }
 
-type clusterConfigMutation struct {
-	Name string
-	Args []string
-}
+type clusterConfigMutation = pacemaker.AttributeMutation
 
 func clusterConfigMutations(state clusterConfigState, values map[string]map[string]string) ([]clusterConfigMutation, error) {
 	mutations := []clusterConfigMutation{}
@@ -318,12 +318,7 @@ func clusterConfigMutations(state clusterConfigState, values map[string]map[stri
 			if (!exists && value == "") || (exists && old.Value == value) {
 				continue
 			}
-			if value == "" {
-				mutations = append(mutations, clusterConfigMutation{"crm_attribute", []string{"--type", section.Name, "--set-name", section.Set, "--name", option.Name, "--delete"}})
-				continue
-			}
-			// Pass values as argv, never shell text. crm_attribute retains existing nvpair IDs.
-			mutations = append(mutations, clusterConfigMutation{"crm_attribute", []string{"--type", section.Name, "--set-name", section.Set, "--name", option.Name, "--update", value}})
+			mutations = append(mutations, pacemaker.ClusterAttribute(section.Name, section.Set, option.Name, value))
 		}
 	}
 	return mutations, nil
@@ -394,7 +389,7 @@ func clusterConfigAPI(w http.ResponseWriter, r *http.Request, run clusterConfigC
 		return
 	}
 	for _, mutation := range mutations {
-		if _, err := run(r.Context(), mutation.Name, mutation.Args, ""); err != nil {
+		if err := pacemaker.Runner(run).ApplyAttribute(r.Context(), mutation); err != nil {
 			w.WriteHeader(422)
 			_ = json.NewEncoder(w).Encode(map[string]string{"error": "Failed to update configuration: " + err.Error()})
 			return

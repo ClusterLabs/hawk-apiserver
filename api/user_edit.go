@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+
+	"github.com/ClusterLabs/hawk-apiserver/internal/crmsh"
 )
 
 func UserEditHandler(w http.ResponseWriter, r *http.Request) {
@@ -55,7 +57,7 @@ func serveUserEdit(w http.ResponseWriter, r *http.Request, run clusterConfigComm
 			fail(422, err)
 			return
 		}
-		if _, err := run(r.Context(), "crm", []string{"-F", "configure", "load", "update", "-"}, command); err != nil {
+		if _, err := crmsh.Runner(run).LoadUpdate(r.Context(), command); err != nil {
 			fail(422, err)
 			return
 		}

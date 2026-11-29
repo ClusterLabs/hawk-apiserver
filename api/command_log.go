@@ -147,8 +147,7 @@ func recordClusterCommand(name string, args []string, input string, batchMode bo
 
 // Legacy mutation handlers use exec.Cmd directly; retain their execution behavior.
 func loggedClusterCommand(name string, args ...string) *exec.Cmd {
-	recordClusterCommand(name, args, "", false)
-	return exec.Command(name, args...)
+	return loggedCrmCommand(context.Background(), name, args...)
 }
 
 // Ruby records the equivalent script-run command, rather than the JSON transport.

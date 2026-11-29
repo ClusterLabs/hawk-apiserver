@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	batchops "github.com/ClusterLabs/hawk-apiserver/internal/batch"
 )
 
 type wizardBatchKey struct{}
@@ -101,7 +103,7 @@ func WizardRoutesHandler(w http.ResponseWriter, r *http.Request) {
 		exists, err := batch.exists()
 		if err == nil && !exists {
 			ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-			_, err = batch.run(ctx, true, "crm_shadow", []string{"-b", "-f", "-c", batchID}, "")
+			err = batchops.Runner(batch.run).CreateShadow(ctx, batchID)
 			cancel()
 			if err == nil {
 				batch.artifacts = batchArtifacts{}

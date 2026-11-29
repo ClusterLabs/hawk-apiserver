@@ -9,6 +9,9 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+
+	"github.com/ClusterLabs/hawk-apiserver/internal/cibadmin"
+	"github.com/ClusterLabs/hawk-apiserver/internal/crmsh"
 )
 
 type locationExpression struct {
@@ -277,7 +280,7 @@ func readLocationUsing(ctx context.Context, id string, run clusterConfigCommand)
 	if !groupID.MatchString(id) {
 		return locationCreate{}, fmt.Errorf("Invalid ID")
 	}
-	data, err := run(ctx, "cibadmin", []string{"-Q", "--xpath", "//constraints/rsc_location[@id='" + id + "']"}, "")
+	data, err := cibadmin.Runner(run).QueryXPath(ctx, "//constraints/rsc_location[@id='"+id+"']")
 	if err != nil {
 		return locationCreate{}, fmt.Errorf("Unable to read location constraint: %w", err)
 	}
@@ -415,7 +418,7 @@ func saveLocationUpdate(w http.ResponseWriter, r *http.Request, l locationCreate
 		}
 		tokens = append(tokens, "\""+strings.NewReplacer("\\", "\\\\", "\"", "\\\"").Replace(arg)+"\"")
 	}
-	if _, err := run(r.Context(), "crm", []string{"-F", "configure", "load", "update", "-"}, strings.Join(tokens, " ")+"\n"); err != nil {
+	if _, err := crmsh.Runner(run).LoadUpdate(r.Context(), strings.Join(tokens, " ")+"\n"); err != nil {
 		http.Error(w, err.Error(), 500)
 		return
 	}
@@ -433,7 +436,7 @@ func constraintAction(ctx context.Context, id, newID, kind string, run clusterCo
 	if !groupID.MatchString(id) || (newID != "" && (!groupID.MatchString(newID) || newID == id)) {
 		return 400, fmt.Errorf("Invalid constraint ID")
 	}
-	data, err := run(ctx, "cibadmin", []string{"-Ql"}, "")
+	data, err := cibadmin.Runner(run).Query(ctx)
 	if err != nil {
 		return 500, err
 	}
@@ -462,7 +465,7 @@ func constraintAction(ctx context.Context, id, newID, kind string, run clusterCo
 	if newID != "" {
 		args = []string{"-D", "plain", "configure", "rename", id, newID}
 	}
-	if _, err := run(ctx, "crm", args, ""); err != nil {
+	if _, err := crmsh.Runner(run).Execute(ctx, args, ""); err != nil {
 		return 500, fmt.Errorf("%s", tagCreateError(id, err))
 	}
 	return 200, nil

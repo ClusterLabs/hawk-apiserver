@@ -7,6 +7,9 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+
+	"github.com/ClusterLabs/hawk-apiserver/internal/cibadmin"
+	"github.com/ClusterLabs/hawk-apiserver/internal/crmsh"
 )
 
 func BatchPrimitiveEditHandler(w http.ResponseWriter, r *http.Request) {
@@ -33,7 +36,9 @@ func (b *batchBackend) primitiveFields(w http.ResponseWriter, r *http.Request, c
 				if id != "" && !primitiveID.MatchString(id) {
 					return fmt.Errorf("Invalid resource ID")
 				}
-				return enrichPrimitiveMetadataUsing(metadata, id, func(name string, args []string) ([]byte, error) { return run(ctx, name, args, "") })
+				return enrichPrimitiveMetadataUsing(metadata, id, func(name string, args []string) ([]byte, error) {
+					return run(ctx, name, args, "")
+				})
 			})
 		}
 		switch section {
@@ -63,7 +68,7 @@ func (b *batchBackend) primitiveFields(w http.ResponseWriter, r *http.Request, c
 		return
 	}
 	xpath := "/cib/configuration/resources//primitive[@id='" + id + "']"
-	raw, err := run(ctx, "cibadmin", []string{"-Q", "--xpath", xpath}, "")
+	raw, err := cibadmin.Runner(run).QueryXPath(ctx, xpath)
 	if err != nil {
 		batchError(w, 404, err)
 		return
@@ -177,7 +182,7 @@ func (b *batchBackend) primitiveFields(w http.ResponseWriter, r *http.Request, c
 		batchError(w, 500, err)
 		return
 	}
-	if _, err = run(ctx, "cibadmin", []string{"--replace", "--xpath", xpath, "--xml-text", string(data)}, ""); err != nil {
+	if _, err = cibadmin.Runner(run).ReplaceXPath(ctx, xpath, string(data)); err != nil {
 		batchError(w, 500, err)
 		return
 	}
@@ -188,14 +193,14 @@ func primitiveAction(ctx context.Context, id, newID string, run clusterConfigCom
 	if !primitiveID.MatchString(id) || (newID != "" && !primitiveID.MatchString(newID)) {
 		return 400, fmt.Errorf("Invalid resource ID")
 	}
-	if _, err := run(ctx, "cibadmin", []string{"-Q", "--xpath", "/cib/configuration/resources//primitive[@id='" + id + "']"}, ""); err != nil {
+	if _, err := cibadmin.Runner(run).QueryXPath(ctx, "/cib/configuration/resources//primitive[@id='"+id+"']"); err != nil {
 		return 404, err
 	}
 	args := []string{"--force", "configure", "delete", id}
 	if newID != "" {
 		args = []string{"-D", "plain", "configure", "rename", id, newID}
 	}
-	_, err := run(ctx, "crm", args, "")
+	_, err := crmsh.Runner(run).Execute(ctx, args, "")
 	if err != nil {
 		return 500, err
 	}
