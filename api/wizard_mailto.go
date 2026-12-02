@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"os/exec"
 	"strings"
+
+	"github.com/ClusterLabs/hawk-apiserver/internal/crmsh"
 )
 
 type wizardParams map[string]string
@@ -102,7 +104,7 @@ func nestedWizardScriptCommand(ctx context.Context, name, operation string, para
 		return nil, err
 	}
 	quoted := "script json \"" + strings.NewReplacer("\\", "\\\\", "\"", "\\\"").Replace(string(data)) + "\"\n"
-	cmd := exec.CommandContext(ctx, "/usr/sbin/crm", "-f", "/dev/stdin")
+	cmd := crmsh.Command(ctx, "/usr/sbin/crm", "-f", "/dev/stdin")
 	cmd.Env = batchEnvironment(cmd.Environ(), !wizardIsBatch(ctx))
 	cmd.Stdin = strings.NewReader(quoted)
 	return cmd, nil

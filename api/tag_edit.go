@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+
+	"github.com/ClusterLabs/hawk-apiserver/internal/cibadmin"
+	"github.com/ClusterLabs/hawk-apiserver/internal/crmsh"
 )
 
 type tagReference struct {
@@ -51,7 +54,7 @@ func TagEditHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func loadTag(ctx context.Context, id string, run clusterConfigCommand) (tagElement, []string, error) {
-	data, err := run(ctx, "cibadmin", []string{"-Ql"}, "")
+	data, err := cibadmin.Runner(run).Query(ctx)
 	if err != nil {
 		return tagElement{}, nil, err
 	}
@@ -147,7 +150,7 @@ func saveTagUpdate(w http.ResponseWriter, r *http.Request, request tagCreate, ru
 		http.Error(w, err.Error(), 500)
 		return
 	}
-	if _, err := run(r.Context(), "cibadmin", []string{"-p", "--replace"}, string(data)); err != nil {
+	if _, err := cibadmin.Runner(run).Replace(r.Context(), string(data)); err != nil {
 		http.Error(w, tagCreateError(request.ID, err), 500)
 		return
 	}
@@ -171,7 +174,7 @@ func tagAction(ctx context.Context, id, newID string, run clusterConfigCommand) 
 	if newID != "" {
 		args = []string{"-D", "plain", "configure", "rename", id, newID}
 	}
-	if _, err := run(ctx, "crm", args, ""); err != nil {
+	if _, err := crmsh.Runner(run).Execute(ctx, args, ""); err != nil {
 		return 500, fmt.Errorf("%s", tagCreateError(id, err))
 	}
 	return 200, nil

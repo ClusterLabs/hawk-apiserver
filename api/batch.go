@@ -9,10 +9,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
-	"os/exec"
-	"os/user"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -20,6 +16,8 @@ import (
 	"syscall"
 	"time"
 
+	batchops "github.com/ClusterLabs/hawk-apiserver/internal/batch"
+	"github.com/ClusterLabs/hawk-apiserver/internal/pacemaker"
 	"github.com/pmezard/go-difflib/difflib"
 )
 
@@ -39,106 +37,24 @@ type batchBackend struct {
 	artifacts batchArtifacts
 }
 
-var batch = &batchBackend{run: runBatchCommand, prepare: prepareBatchDirectory, exists: func() (bool, error) {
-	_, err := os.Stat(filepath.Join(batchShadowDirectory, "shadow."+batchID))
-	if os.IsNotExist(err) {
-		return false, nil
-	}
-	return err == nil, err
-}}
+var batch = &batchBackend{run: runBatchCommand, prepare: prepareBatchDirectory, exists: batchTarget.Exists}
 
-// Environment selection belongs to a subprocess, never to the Go server.
-// Explicit live reads and shadow creation are separate from all staged writes.
+var batchTarget = batchops.Target{ID: batchID, ShadowDirectory: batchShadowDirectory}
+
 func batchEnvironment(parent []string, live bool) []string {
-	env := make([]string, 0, len(parent)+2)
-	for _, value := range parent {
-		name := strings.SplitN(value, "=", 2)[0]
-		if name != "CIB_shadow" && name != "CIB_file" && name != "CIB_shadow_dir" {
-			env = append(env, value)
-		}
-	}
-	env = append(env, "CIB_shadow_dir="+batchShadowDirectory)
-	if !live {
-		env = append(env, "CIB_shadow="+batchID)
-	}
-	return env
+	return batchTarget.Environment(parent, live)
 }
 
-// Keep the batch CIB owned by hacluster, including when a development server
-// runs as root, so normal service execution can continue editing it.
 func batchCredential() (*syscall.Credential, error) {
-	if os.Geteuid() != 0 {
-		return nil, nil
-	}
-	account, err := user.Lookup(batchID)
-	if err != nil {
-		return nil, err
-	}
-	uid, err := strconv.ParseUint(account.Uid, 10, 32)
-	if err != nil {
-		return nil, err
-	}
-	gid, err := strconv.ParseUint(account.Gid, 10, 32)
-	if err != nil {
-		return nil, err
-	}
-	return &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid), Groups: []uint32{uint32(gid)}}, nil
+	return batchTarget.Credential()
 }
 
 func prepareBatchDirectory(directory string) error {
-	credential, err := batchCredential()
-	if err != nil {
-		return err
-	}
-	if credential != nil {
-		return os.Chown(directory, int(credential.Uid), int(credential.Gid))
-	}
-	return nil
+	return batchTarget.PreparePath(directory)
 }
 
 func runBatchCommand(ctx context.Context, live bool, name string, args []string, input string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
-	credential, err := batchCredential()
-	if err != nil {
-		return nil, err
-	}
-	cmd.Env = batchEnvironment(os.Environ(), live)
-	// File-based simulation must not inherit CIB_shadow: Pacemaker can otherwise
-	// update the shadow while saving the old status to --save-output.
-	if name == "crm_simulate" {
-		for _, arg := range args {
-			if arg == "--xml-file" {
-				cmd.Env = batchEnvironment(os.Environ(), true)
-				break
-			}
-		}
-	}
-	cmd.Dir = "/"
-	if credential != nil {
-		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: credential}
-		account, err := user.Lookup(batchID)
-		if err != nil {
-			return nil, err
-		}
-		env := make([]string, 0, len(cmd.Env)+1)
-		for _, entry := range cmd.Env {
-			key := strings.SplitN(entry, "=", 2)[0]
-			if key != "HOME" && key != "XDG_CONFIG_HOME" && key != "XDG_CACHE_HOME" && key != "XDG_DATA_HOME" {
-				env = append(env, entry)
-			}
-		}
-		cmd.Env = append(env, "HOME="+account.HomeDir)
-	}
-	recordClusterCommand(name, args, input, !live)
-	cmd.Stdin = strings.NewReader(input)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	// Ruby treats crm_simulate's nonzero exit as an error only with stderr.
-	if err != nil && !(name == "crm_simulate" && stderr.Len() == 0 && len(out) > 0) {
-		return out, fmt.Errorf("%s: %w: %s", name, err, strings.TrimSpace(stderr.String()))
-	}
-	return out, nil
+	return batchTarget.Run(ctx, live, name, args, input, recordClusterCommand)
 }
 
 type batchState struct {
@@ -151,7 +67,7 @@ type batchState struct {
 }
 
 func (b *batchBackend) readCIB(ctx context.Context, live bool) (CIB, []byte, error) {
-	out, err := b.run(ctx, live, "cibadmin", []string{"-Ql"}, "")
+	out, err := b.cibAdmin(live).Query(ctx)
 	if err != nil {
 		return CIB{}, nil, err
 	}
@@ -182,7 +98,7 @@ func (b *batchBackend) state(ctx context.Context) (batchState, error) {
 	if err != nil {
 		return batchState{}, err
 	}
-	out, err := b.run(ctx, false, "crm", []string{"status", "--as-xml"}, "")
+	out, err := b.crmshRunner(false).StatusXML(ctx)
 	if err != nil {
 		return batchState{}, err
 	}
@@ -225,7 +141,7 @@ func (b *batchBackend) page(w http.ResponseWriter, r *http.Request) {
 	exists, err := b.exists()
 	created := false
 	if err == nil && (!exists || strings.EqualFold(r.URL.Query().Get("init_cib"), "true")) {
-		_, err = b.run(ctx, true, "crm_shadow", []string{"-b", "-f", "-c", batchID}, "")
+		err = batchops.Runner(b.run).CreateShadow(ctx, batchID)
 		created = err == nil
 		if created {
 			b.artifacts = batchArtifacts{}
@@ -470,7 +386,7 @@ func (b *batchBackend) api(w http.ResponseWriter, r *http.Request) {
 			cib, _, err := b.readCIB(ctx, false)
 			return cib, 0, err
 		}, func(ctx context.Context, args ...string) error {
-			_, err := b.run(ctx, false, "crm", args, "")
+			_, err := b.crmshRunner(false).Execute(ctx, args, "")
 			return err
 		}, batchBase)
 	case "colocation/create":
@@ -482,7 +398,7 @@ func (b *batchBackend) api(w http.ResponseWriter, r *http.Request) {
 			cib, _, err := b.readCIB(ctx, false)
 			return cib, 0, err
 		}, func(ctx context.Context, args ...string) error {
-			_, err := b.run(ctx, false, "crm", args, "")
+			_, err := b.crmshRunner(false).Execute(ctx, args, "")
 			return err
 		}, batchBase)
 	case "location/options":
@@ -505,7 +421,7 @@ func (b *batchBackend) api(w http.ResponseWriter, r *http.Request) {
 			cib, _, err := b.readCIB(ctx, false)
 			return cib, 0, err
 		}, func(ctx context.Context, args ...string) error {
-			_, err := b.run(ctx, false, "crm", args, "")
+			_, err := b.crmshRunner(false).Execute(ctx, args, "")
 			return err
 		}, batchBase)
 	case "alert/fetch":
@@ -526,7 +442,7 @@ func (b *batchBackend) api(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		saveAlert(w, r, alert, func(ctx context.Context, args ...string) error {
-			_, err := b.run(ctx, false, "crm", args, "")
+			_, err := b.crmshRunner(false).Execute(ctx, args, "")
 			return err
 		}, batchBase)
 	case "tag/fetch":
@@ -600,7 +516,7 @@ func (b *batchBackend) api(w http.ResponseWriter, r *http.Request) {
 			cib, _, err := b.readCIB(ctx, false)
 			return cib, 0, err
 		}, func(ctx context.Context, args ...string) error {
-			_, err := b.run(ctx, false, "crm", args, "")
+			_, err := b.crmshRunner(false).Execute(ctx, args, "")
 			return err
 		}, batchBase)
 	case "clone/children":
@@ -649,7 +565,7 @@ func (b *batchBackend) api(w http.ResponseWriter, r *http.Request) {
 			cib, _, err := b.readCIB(ctx, false)
 			return cib, 0, err
 		}, func(ctx context.Context, args ...string) error {
-			_, err := b.run(ctx, false, "crm", args, "")
+			_, err := b.crmshRunner(false).Execute(ctx, args, "")
 			return err
 		}, batchBase)
 	case "primitive/create":
@@ -683,7 +599,7 @@ func (b *batchBackend) api(w http.ResponseWriter, r *http.Request) {
 			batchError(w, 500, err)
 			return
 		}
-		liveText, err := b.run(ctx, true, "crm", []string{"-D", "plain", "configure", "show"}, "")
+		liveText, err := batchops.Runner(b.run).ShowConfiguration(ctx, true)
 		if err != nil {
 			batchError(w, 500, err)
 			return
@@ -697,12 +613,12 @@ func (b *batchBackend) api(w http.ResponseWriter, r *http.Request) {
 			batchError(w, 409, fmt.Errorf("The batch configuration changed. Review the changes again before applying."))
 			return
 		}
-		if _, err := b.run(ctx, false, "crm", []string{"-F", "configure", "verify"}, ""); err != nil {
+		if err := batchops.Runner(b.run).VerifyShadow(ctx); err != nil {
 			batchError(w, 422, err)
 			return
 		}
 		// This is the sole intentional transition from the shadow to the live CIB.
-		if _, err := b.run(ctx, false, "crm", []string{"-F", "-f", "-", "configure"}, "cib commit "+batchID+"\n"); err != nil {
+		if err := batchops.Runner(b.run).CommitShadow(ctx, batchID); err != nil {
 			batchError(w, 422, err)
 			return
 		}
@@ -719,7 +635,7 @@ func clearBatchEvents(w http.ResponseWriter) {
 }
 
 func (b *batchBackend) deleteShadow(ctx context.Context) error {
-	if _, err := b.run(ctx, false, "crm_shadow", []string{"-b", "-f", "-D", batchID}, ""); err != nil {
+	if err := batchops.Runner(b.run).DeleteShadow(ctx, batchID); err != nil {
 		return err
 	}
 	b.artifacts = batchArtifacts{}
@@ -750,11 +666,11 @@ func (b *batchBackend) diff(ctx context.Context) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	live, err := b.run(ctx, true, "crm", []string{"-D", "plain", "configure", "show"}, "")
+	live, err := batchops.Runner(b.run).ShowConfiguration(ctx, true)
 	if err != nil {
 		return "", "", err
 	}
-	shadow, err := b.run(ctx, false, "crm", []string{"-D", "plain", "configure", "show"}, "")
+	shadow, err := batchops.Runner(b.run).ShowConfiguration(ctx, false)
 	if err != nil {
 		return "", "", err
 	}
@@ -921,57 +837,21 @@ func (b *batchBackend) simulate(ctx context.Context, injections []string) error 
 	if err != nil {
 		return err
 	}
-	if _, err := b.run(ctx, false, "cibadmin", []string{"-p", "--replace", "--scope", "status"}, string(status)); err != nil {
+	if _, err := b.cibAdmin(false).ReplaceStatus(ctx, string(status)); err != nil {
 		return err
 	}
-	directory, err := os.MkdirTemp("", "hawk-batch-sim-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(directory)
-	if b.prepare != nil {
-		if err := b.prepare(directory); err != nil {
+	simulation, err := batchops.Runner(b.run).Simulate(ctx, args, b.prepare, func() ([]byte, error) {
+		_, initial, err := b.readCIB(ctx, false)
+		return initial, err
+	}, func(result []byte) error {
+		// crm_simulate may write its output to a temporary CIB instead of the shadow.
+		status, err := xmlSubtree(result, "status")
+		if err != nil {
 			return err
 		}
-	}
-	graph, dot := filepath.Join(directory, "graph.xml"), filepath.Join(directory, "graph.dot")
-	result := filepath.Join(directory, "result.xml")
-	input := filepath.Join(directory, "input.xml")
-	_, initial, err := b.readCIB(ctx, false)
-	if err != nil {
+		_, err = b.cibAdmin(false).ReplaceStatus(ctx, string(status))
 		return err
-	}
-	// Give the simulation account access without exposing the CIB snapshot.
-	if err := os.WriteFile(input, initial, 0600); err != nil {
-		return err
-	}
-	if b.prepare != nil {
-		if err := b.prepare(input); err != nil {
-			return err
-		}
-	}
-	output, err := b.run(ctx, false, "crm_simulate", append([]string{"-S", "--xml-file", input, "-G", graph, "-D", dot, "-O", result}, args...), "")
-	if err != nil {
-		return err
-	}
-	// Persist the simulated status explicitly: crm_simulate may write its output
-	// to a temporary CIB rather than the selected shadow, depending on version.
-	simulated, err := os.ReadFile(result)
-	if err != nil {
-		return err
-	}
-	status, err = xmlSubtree(simulated, "status")
-	if err != nil {
-		return err
-	}
-	if _, err := b.run(ctx, false, "cibadmin", []string{"-p", "--replace", "--scope", "status"}, string(status)); err != nil {
-		return err
-	}
-	graphData, err := os.ReadFile(graph)
-	if err != nil {
-		return err
-	}
-	dotData, err := os.ReadFile(dot)
+	})
 	if err != nil {
 		return err
 	}
@@ -979,7 +859,7 @@ func (b *batchBackend) simulate(ctx context.Context, injections []string) error 
 	if err != nil {
 		return err
 	}
-	b.artifacts = batchArtifacts{Input: live, Output: out, Summary: output, Graph: graphData, Dot: dotData}
+	b.artifacts = batchArtifacts{Input: live, Output: out, Summary: simulation.Summary, Graph: simulation.Graph, Dot: simulation.Dot}
 	return nil
 }
 func (b *batchBackend) result(w http.ResponseWriter, r *http.Request, ctx context.Context) {
@@ -1004,7 +884,7 @@ func (b *batchBackend) result(w http.ResponseWriter, r *http.Request, ctx contex
 			return
 		}
 		var err error
-		out, err = b.run(ctx, false, "dot", []string{"-Tsvg"}, string(b.artifacts.Dot))
+		out, err = batchops.Runner(b.run).RenderGraph(ctx, b.artifacts.Dot)
 		if err != nil {
 			batchError(w, 500, err)
 			return
@@ -1065,7 +945,7 @@ func (b *batchBackend) action(ctx context.Context, input batchAction) error {
 		if input.Action == "migrate" && input.Node != "" {
 			args = append(args, input.Node)
 		}
-		_, err := b.run(ctx, false, "crm", args, "")
+		_, err := b.crmshRunner(false).Execute(ctx, args, "")
 		return err
 	}
 	if input.Kind == "node" && nodes[input.ID] {
@@ -1077,8 +957,10 @@ func (b *batchBackend) action(ctx context.Context, input batchAction) error {
 		if input.Action == "online" || input.Action == "ready" {
 			value = "false"
 		}
-		_, err := b.run(ctx, false, "crm_attribute", []string{"--type", "nodes", "--node", input.ID, "--name", option, "--update", value}, "")
-		return err
+		run := pacemaker.Runner(func(ctx context.Context, name string, args []string, stdin string) ([]byte, error) {
+			return b.run(ctx, false, name, args, stdin)
+		})
+		return run.UpdateNodeAttribute(ctx, input.ID, option, value)
 	}
 	return fmt.Errorf("The object does not exist in the batch configuration")
 }

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+
+	"github.com/ClusterLabs/hawk-apiserver/internal/crmsh"
 )
 
 func RoleCreateHandler(w http.ResponseWriter, r *http.Request) {
@@ -44,7 +46,7 @@ func createACLRole(w http.ResponseWriter, r *http.Request, run clusterConfigComm
 		return
 	}
 	// Match Record#create: crm configure with the role statement on stdin.
-	if _, err := run(r.Context(), "crm", []string{"configure"}, command); err != nil {
+	if _, err := crmsh.Runner(run).Configure(r.Context(), command); err != nil {
 		fail(422, fmt.Errorf("Unable to create: %s", err))
 		return
 	}

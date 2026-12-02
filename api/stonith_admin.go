@@ -1,33 +1,16 @@
 package api
 
 import (
-	"bytes"
+	"context"
 	"encoding/json"
-	"errors"
 	"log"
 	"net/http"
-	"os/exec"
+
+	"github.com/ClusterLabs/hawk-apiserver/internal/pacemaker"
 )
 
 func GetFenceHistory(nodeName string) (string, int, error) {
-	cmd := exec.Command("stonith_admin", "-H", nodeName)
-
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-
-	output, err := cmd.Output()
-	if err != nil {
-		exitCode := -1
-
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			exitCode = exitErr.ExitCode()
-		}
-
-		return stderr.String(), exitCode, err
-	}
-
-	return string(output), 0, nil
+	return pacemaker.FenceHistory(context.Background(), nodeName)
 }
 
 func FetchNodeFencingHistory(w http.ResponseWriter, r *http.Request) {
