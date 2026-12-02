@@ -18,7 +18,10 @@ config.json
 hawk-apiserver
 __debug_bin*
 .debug-sessions/
+/.venv/
 
 # Generated PAM helper and header
 /tools/hawk-apiserver_chkpwd
 /tools/common.h
+
+/internal/utils/__pycache__/
