@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+
+	"github.com/ClusterLabs/hawk-apiserver/internal/cibadmin"
+	"github.com/ClusterLabs/hawk-apiserver/internal/crmsh"
 )
 
 type orderEditState struct {
@@ -65,7 +68,7 @@ func orderFromXML(data []byte) (orderCreate, error) {
 }
 func readOrderEdit(ctx context.Context, id string, run clusterConfigCommand) (orderEditState, bool, error) {
 	state := orderEditState{}
-	data, err := run(ctx, "cibadmin", []string{"-Ql"}, "")
+	data, err := cibadmin.Runner(run).Query(ctx)
 	if err != nil {
 		return state, false, err
 	}
@@ -188,7 +191,7 @@ func saveOrderEdit(w http.ResponseWriter, r *http.Request, request orderCreate, 
 	for _, arg := range args[1:] {
 		tokens = append(tokens, "'"+strings.ReplaceAll(arg, "'", "'\"'\"'")+"'")
 	}
-	if _, err := run(r.Context(), "crm", []string{"-F", "configure", "load", "update", "-"}, strings.Join(tokens, " ")+"\n"); err != nil {
+	if _, err := crmsh.Runner(run).LoadUpdate(r.Context(), strings.Join(tokens, " ")+"\n"); err != nil {
 		http.Error(w, tagCreateError(request.ID, err), 500)
 		return
 	}
