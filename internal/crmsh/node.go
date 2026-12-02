@@ -72,9 +72,17 @@ func NodeMaintenance(ctx context.Context, enabled bool, nodes ...string) error {
 	if err := validateIdentifiers(nodes...); err != nil {
 		return err
 	}
-	args := append(append([]string(nil), nodes...), onOff(enabled))
-	_, err := run(ctx, "node", "maintenance", false, args...)
-	return err
+	// Older crmsh releases do not support the maintenance on/off arguments.
+	value := "false"
+	if enabled {
+		value = "true"
+	}
+	for _, node := range nodes {
+		if _, err := NodeAttribute(ctx, node, AttributeChange{Action: AttributeSet, Name: "maintenance", Value: &value}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // NodeFence requests fencing of a named node. The caller must obtain confirmation.
