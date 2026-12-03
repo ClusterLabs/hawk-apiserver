@@ -11,8 +11,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ClusterLabs/hawk-apiserver/internal/cibadmin"
 	"github.com/stretchr/testify/require"
 )
+
+var readLiveBatchCIB = cibadmin.Runner(func(ctx context.Context, name string, args []string, _ string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = batchEnvironment(os.Environ(), true)
+	return cmd.Output()
+})
 
 // Opt-in integration test: every write goes to a disposable CIB_file. It never
 // creates the real hacluster shadow, commits to the live CIB, or runs an agent.
@@ -24,12 +31,10 @@ func TestBatchOfflineSmoke(t *testing.T) {
 	// Confirm the production account can read the real CIB; all mutations below
 	// still use the disposable files through the injected command runner.
 	if os.Geteuid() == 0 {
-		_, err := runBatchCommand(ctx, true, "cibadmin", []string{"-Ql"}, "")
+		_, err := batch.cibAdmin(true).Query(ctx)
 		require.NoError(t, err)
 	}
-	read := exec.Command("cibadmin", "-Ql")
-	read.Env = batchEnvironment(os.Environ(), true)
-	original, err := read.Output()
+	original, err := readLiveBatchCIB.Query(ctx)
 	require.NoError(t, err)
 	directory := t.TempDir()
 	liveFile, shadowFile := filepath.Join(directory, "live.xml"), filepath.Join(directory, "shadow.xml")
@@ -145,9 +150,7 @@ func TestBatchShadowStartStopStatus(t *testing.T) {
 		t.Skip("Set HAWK_BATCH_OFFLINE_TEST=1 to test a disposable shadow")
 	}
 	ctx := context.Background()
-	read := exec.Command("cibadmin", "-Ql")
-	read.Env = batchEnvironment(os.Environ(), true)
-	original, err := read.Output()
+	original, err := readLiveBatchCIB.Query(ctx)
 	require.NoError(t, err)
 	directory := t.TempDir()
 	baseline := filepath.Join(directory, "baseline.xml")

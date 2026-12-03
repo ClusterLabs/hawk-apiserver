@@ -10,6 +10,9 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+
+	"github.com/ClusterLabs/hawk-apiserver/internal/cibadmin"
+	"github.com/ClusterLabs/hawk-apiserver/internal/crmsh"
 )
 
 // Keep primitive subtrees verbatim when only group metadata changes.
@@ -50,7 +53,7 @@ type groupEditState struct {
 
 func readGroupEdit(ctx context.Context, id string, run clusterConfigCommand) (groupEditState, bool, error) {
 	state := groupEditState{Group: groupCreate{ID: id, Children: []string{}, Meta: map[string]string{}}, Available: []string{}}
-	data, err := run(ctx, "cibadmin", []string{"-Ql"}, "")
+	data, err := cibadmin.Runner(run).Query(ctx)
 	if err != nil {
 		return state, false, err
 	}
@@ -251,7 +254,7 @@ func persistGroupEdit(ctx context.Context, request groupCreate, state groupEditS
 		if err != nil {
 			return err
 		}
-		_, err = run(ctx, "cibadmin", []string{"-p", "--replace"}, string(data))
+		_, err = cibadmin.Runner(run).Replace(ctx, string(data))
 		return err
 	}
 	tokens := append([]string{"group", request.ID}, request.Children...)
@@ -272,7 +275,7 @@ func persistGroupEdit(ctx context.Context, request groupCreate, state groupEditS
 		}
 		tokens[i] = "'" + strings.ReplaceAll(token, "'", "'\"'\"'") + "'"
 	}
-	_, err := run(ctx, "crm", []string{"-F", "configure", "load", "update", "-"}, strings.Join(tokens, " ")+"\n")
+	_, err := crmsh.Runner(run).LoadUpdate(ctx, strings.Join(tokens, " ")+"\n")
 	return err
 }
 func GroupUpdateHandler(w http.ResponseWriter, r *http.Request) {
@@ -318,7 +321,7 @@ func updateGroupEdit(w http.ResponseWriter, r *http.Request, run clusterConfigCo
 	}
 	action := map[string]string{"Started": "start", "Stopped": "stop", "Master": "promote"}[request.Meta["target-role"]]
 	if action != "" {
-		if _, err := run(r.Context(), "crm", []string{"-F", "resource", action, request.ID}, ""); err != nil {
+		if _, err := crmsh.Runner(run).Execute(r.Context(), []string{"-F", "resource", action, request.ID}, ""); err != nil {
 			http.Error(w, "Group updated, but setting its target role failed: "+err.Error(), 500)
 			return
 		}
@@ -347,7 +350,7 @@ func createPrimitiveInGroup(w http.ResponseWriter, r *http.Request, primitive Pr
 		http.Error(w, "The parent group does not exist", 404)
 		return
 	}
-	if _, err := run(r.Context(), "crm", primitiveCreateArgs(primitive), ""); err != nil {
+	if _, err := crmsh.Runner(run).Execute(r.Context(), primitiveCreateArgs(primitive), ""); err != nil {
 		http.Error(w, tagCreateError(primitive.ID, err), 500)
 		return
 	}

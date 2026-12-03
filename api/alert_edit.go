@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+
+	"github.com/ClusterLabs/hawk-apiserver/internal/cibadmin"
+	"github.com/ClusterLabs/hawk-apiserver/internal/crmsh"
 )
 
 type alertAttributeSet struct {
@@ -27,7 +30,7 @@ func alertAttributeMap(sets []alertAttributeSet) map[string]string {
 	return values
 }
 func loadAlert(ctx context.Context, id string, run clusterConfigCommand) (alertCreate, bool, error) {
-	data, err := run(ctx, "cibadmin", []string{"-Ql"}, "")
+	data, err := cibadmin.Runner(run).Query(ctx)
 	if err != nil {
 		return alertCreate{}, false, err
 	}
@@ -149,7 +152,7 @@ func saveAlertUpdate(w http.ResponseWriter, r *http.Request, request alertCreate
 		http.Error(w, err.Error(), 400)
 		return
 	}
-	if _, err := run(r.Context(), "crm", []string{"-F", "configure", "load", "update", "-"}, command); err != nil {
+	if _, err := crmsh.Runner(run).LoadUpdate(r.Context(), command); err != nil {
 		http.Error(w, tagCreateError(request.ID, err), 500)
 		return
 	}
@@ -173,7 +176,7 @@ func alertAction(ctx context.Context, id, newID string, run clusterConfigCommand
 	if newID != "" {
 		args = []string{"-D", "plain", "configure", "rename", id, newID}
 	}
-	if _, err := run(ctx, "crm", args, ""); err != nil {
+	if _, err := crmsh.Runner(run).Execute(ctx, args, ""); err != nil {
 		return 500, fmt.Errorf("%s", tagCreateError(id, err))
 	}
 	return 200, nil

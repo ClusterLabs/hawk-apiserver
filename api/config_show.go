@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/ClusterLabs/hawk-apiserver/internal/crmsh"
 )
 
 // Select the configuration representation requested by the client.
@@ -57,7 +59,7 @@ func serveConfigShow(w http.ResponseWriter, r *http.Request, run clusterConfigCo
 	if showXML {
 		command = "show xml\n"
 	}
-	output, err := run(r.Context(), "crm", []string{"configure"}, command)
+	output, err := crmsh.Runner(run).Configure(r.Context(), command)
 	w.Header().Set("Cache-Control", "no-store")
 	if err != nil {
 		http.Error(w, "Unable to read configuration: "+err.Error(), 500)
@@ -98,7 +100,7 @@ func serveGraph(w http.ResponseWriter, r *http.Request, run clusterConfigCommand
 	}
 	defer os.RemoveAll(directory)
 	filename := filepath.Join(directory, "graph.svg")
-	_, err = run(r.Context(), "crm", []string{"configure", "graph", "dot", filename, "svg"}, "")
+	_, err = crmsh.Runner(run).Execute(r.Context(), []string{"configure", "graph", "dot", filename, "svg"}, "")
 	var data []byte
 	if err == nil {
 		data, err = os.ReadFile(filename)

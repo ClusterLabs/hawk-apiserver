@@ -20,6 +20,10 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/ClusterLabs/hawk-apiserver/internal/cibadmin"
+	"github.com/ClusterLabs/hawk-apiserver/internal/crmsh"
+	"github.com/ClusterLabs/hawk-apiserver/internal/utils"
 )
 
 const defaultReportsRoot = "/var/lib/hawk/tmp"
@@ -200,13 +204,10 @@ func (s *ReportsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case action == "/capabilities" && r.Method == http.MethodGet:
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, s.cibPath, "-Ql")
-		cmd.Stdout = io.Discard
-		cmd.Stderr = io.Discard
 		reason := ""
 		if info, err := os.Stat(s.crmPath); err != nil || info.Mode()&0111 == 0 {
 			reason = "Report generation requires an executable crm command."
-		} else if err := cmd.Run(); err != nil {
+		} else if err := cibadmin.Check(ctx, s.cibPath); err != nil {
 			reason = "Live cluster is unavailable. You can upload or inspect saved reports."
 		}
 		reportsJSON(w, http.StatusOK, map[string]any{"can_generate": reason == "", "reason": reason})
@@ -321,7 +322,7 @@ func (s *ReportsAPI) generate(w http.ResponseWriter, r *http.Request) {
 		reportsError(w, http.StatusInternalServerError, "Unable to create report output")
 		return
 	}
-	cmd := exec.Command(s.crmPath, "report", "-f", fromString, "-t", toString, "-Z", "-Q", destination)
+	cmd := crmsh.Command(context.Background(), s.crmPath, "report", "-f", fromString, "-t", toString, "-Z", "-Q", destination)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Stdout = out
 	cmd.Stderr = stderr
@@ -422,10 +423,7 @@ func (s *ReportsAPI) upload(w http.ResponseWriter, r *http.Request) {
 	// Check archive structure without extracting uploaded paths.
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	check := exec.CommandContext(ctx, "tar", "-tf", temp.Name())
-	check.Stdout = io.Discard
-	check.Stderr = io.Discard
-	if err := check.Run(); err != nil {
+	if err := utils.CheckTarArchive(ctx, temp.Name()); err != nil {
 		reportsError(w, http.StatusUnprocessableEntity, "Invalid report archive or tar is unavailable")
 		return
 	}

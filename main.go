@@ -247,6 +247,7 @@ func main() {
 	mux.HandleFunc("/api/cib/resource/delete", authMiddleware(api.ResourceDeleteHandler))
 	mux.HandleFunc("/api/cib/resource/stop", authMiddleware(api.ResourceStopHandler))
 	mux.HandleFunc("/api/cib/resource/start", authMiddleware(api.ResourceStartHandler))
+	registerMCPRoutes(mux)
 	mux.HandleFunc("/api/cib/clone/promote", authMiddleware(api.ClonePromoteHandler))
 	mux.HandleFunc("/api/cib/clone/demote", authMiddleware(api.CloneDemoteHandler))
 	mux.HandleFunc("/api/cib/resource/maintenance-on", authMiddleware(api.ResourceMaintenanceOnHandler))
