@@ -129,6 +129,11 @@ def main():
     primitive = 'cool_primitive'
     clone = 'cool_clone'
     group = 'cool_group'
+    tag = 'fencing-sbd-tag'
+    alert = 'dummy-alert'
+    location = 'fencing-sbd-location'
+    colocation = 'cool_colocation'
+    order = 'cool_order'
 
     # Tests to perform
     if args.virtual_ip:
@@ -157,10 +162,22 @@ def main():
     browser.test('test_delete_primitive', results)
     browser.test('test_remove_primitive', results, primitive)
     ssh.verify_primitive_removed(primitive, results)
-    browser.test('test_add_clone', results, clone)
-    browser.test('test_remove_clone', results, clone)
     browser.test('test_add_group', results, group)
     browser.test('test_remove_group', results, group)
+    browser.test('test_add_clone', results, clone)
+    browser.test('test_remove_clone', results, clone)
+    browser.test('test_add_tag', results, tag)
+    browser.test('test_remove_tag', results, tag)
+    browser.test('test_add_alert', results, alert)
+    browser.test('test_remove_alert', results, alert)
+    browser.test('test_add_location', results, location, ssh)
+    browser.test('test_remove_location', results, location)
+    browser.test('test_add_primitive', results, primitive)
+    browser.test('test_add_colocation', results, colocation)
+    browser.test('test_remove_colocation', results, colocation)
+    browser.test('test_add_order', results, order)
+    browser.test('test_remove_order', results, order)
+    browser.test('test_remove_primitive', results, primitive)
     browser.test('test_check_cluster_configuration', results, ssh)
     browser.test('test_click_around_edit_conf', results)
     if args.slave:

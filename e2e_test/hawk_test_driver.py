@@ -11,7 +11,7 @@ from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.common.by import By
 from selenium.common.exceptions import TimeoutException, WebDriverException
 from selenium.common.exceptions import ElementNotInteractableException
-from selenium.webdriver.support.ui import WebDriverWait
+from selenium.webdriver.support.ui import Select, WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 
 from hawk_test_ssh import HawkTestSSH
@@ -795,16 +795,19 @@ class HawkTestDriver:
         print("ERROR: failed to delete dummy_primitive")
         return False
 
-    def remove_rsc(self, name):
+    def remove_rsc(self, name, tab=None):
         '''
         Remove resources
         Args:
             name (str): name
+            tab (str): optional configuration tab XPath
         Returns:
             boolean: True for successful and False for failure
         '''
         print(f"INFO: Remove Resource: {name}")
         self.check_edit_conf()
+        if tab:
+            self.check_and_click_by_xpath("Cannot open configuration tab", [tab])
         # resources list does load again after edit configuration page is loaded
         time.sleep(10)
         self.check_and_click_by_xpath(f"Cannot delete resource [{name}]", [Xpath.HREF_DELETE_FORMAT.format(name)])
@@ -812,6 +815,8 @@ class HawkTestDriver:
         self.check_and_click_by_xpath(f"Cannot confirm delete of resource [{name}]", [Xpath.COMMIT_BTN_DANGER])
         time.sleep(20)
         self.check_and_click_by_xpath("Couldn't find Edit Configuration element", [Xpath.HREF_CONFIG_EDIT])
+        if tab:
+            self.check_and_click_by_xpath("Cannot reopen configuration tab", [tab])
         time.sleep(3)
         if not self.test_status:
             print(f"ERROR: One of the elements required to remove resource [{name}] wasn't found")
@@ -822,6 +827,210 @@ class HawkTestDriver:
             return True
         print(f"ERROR: Failed to remove resource [{name}]")
         return False
+
+    def test_add_tag(self, tag):
+        """Create a tag referring to the fencing-sbd resource."""
+        print(f"TEST: test_add_tag: Adding tag [{tag}]")
+        self.driver.get(f'https://{self.addr}:{self.port}/cib/live/tags/new')
+        elem = self.find_element(By.NAME, 'tag[id]')
+        if not elem:
+            print("ERROR: Couldn't find text-field [tag[id]] to input tag id")
+            return False
+        elem.send_keys(tag)
+        checkbox = self.find_element(
+            By.XPATH, '//input[@type="checkbox" and @value="fencing-sbd"]')
+        if not checkbox:
+            print("ERROR: Couldn't find fencing-sbd in tag objects")
+            return False
+        if not checkbox.is_selected():
+            checkbox.click()
+        try:
+            submit = WebDriverWait(self.driver, 60).until(
+                EC.element_to_be_clickable((By.XPATH, Xpath.RSC_OK_SUBMIT)))
+            submit.click()
+        except TimeoutException:
+            print("ERROR: Couldn't submit the Create Tag form")
+            return False
+        if self.verify_success():
+            print(f"INFO: Successfully added tag [{tag}] for [fencing-sbd]")
+            return True
+        print(f"ERROR: Could not create tag [{tag}]")
+        return False
+
+    def test_remove_tag(self, tag):
+        """Remove a tag from the Edit Configuration Tags tab."""
+        print(f"TEST: test_remove_tag: Remove Tag: {tag}")
+        return self.remove_rsc(tag, Xpath.HREF_TAGS)
+
+    def test_add_alert(self, alert):
+        """Create an alert with the path set to a dot."""
+        print(f"TEST: test_add_alert: Adding alert [{alert}]")
+        self.driver.get(f'https://{self.addr}:{self.port}/cib/live/alerts/new')
+        for name, value in [('alert[id]', alert), ('alert[path]', '.')]:
+            elem = self.find_element(By.NAME, name)
+            if not elem:
+                print(f"ERROR: Couldn't find text-field [{name}] to create alert")
+                return False
+            elem.clear()
+            elem.send_keys(value)
+        try:
+            submit = WebDriverWait(self.driver, 60).until(
+                EC.element_to_be_clickable((By.XPATH, Xpath.RSC_OK_SUBMIT)))
+            submit.click()
+        except TimeoutException:
+            print("ERROR: Couldn't submit the Create Alert form")
+            return False
+        if self.verify_success():
+            print(f"INFO: Successfully added alert [{alert}] with path [.]")
+            return True
+        print(f"ERROR: Could not create alert [{alert}]")
+        return False
+
+    def test_remove_alert(self, alert):
+        """Remove an alert from the Edit Configuration Alerts tab."""
+        print(f"TEST: test_remove_alert: Remove Alert: {alert}")
+        return self.remove_rsc(alert, Xpath.HREF_ALERTS)
+
+    def test_add_location(self, location, ssh):
+        """Prefer fencing-sbd on the tested cluster node with an INFINITY score."""
+        print(f"TEST: test_add_location: Adding location [{location}]")
+        node = ssh.get_cluster_conf_ssh_output('crm_node --name')
+        if not node:
+            print("ERROR: Couldn't determine the tested server's cluster node name")
+            return False
+        node = node.strip()
+        self.driver.get(f'https://{self.addr}:{self.port}/cib/live/locations/new')
+        elem = self.find_element(By.NAME, 'location[id]')
+        if not elem:
+            print("ERROR: Couldn't find text-field [location[id]]")
+            return False
+        elem.send_keys(location)
+        resource = self.find_element(
+            By.CSS_SELECTOR, 'select[name="location[resources][]"] option[value="fencing-sbd"]')
+        if not resource:
+            print("ERROR: Couldn't find fencing-sbd in location resources")
+            return False
+        if not resource.is_selected():
+            resource.click()
+        score = self.find_element(By.ID, 'simple-score')
+        if not score:
+            print("ERROR: Couldn't find location score field")
+            return False
+        score.clear()
+        score.send_keys('INFINITY')
+        score.send_keys(Keys.TAB)
+        try:
+            def select_node(driver):
+                select = Select(driver.find_element(By.ID, 'simple-node'))
+                if not any(option.get_attribute('value') == node for option in select.options):
+                    return False
+                select.select_by_value(node)
+                return True
+
+            WebDriverWait(self.driver, 60).until(select_node)
+            submit = WebDriverWait(self.driver, 60).until(
+                EC.element_to_be_clickable((By.XPATH, Xpath.RSC_OK_SUBMIT)))
+            submit.click()
+        except TimeoutException:
+            print(f"ERROR: Couldn't select node [{node}] or submit the Create Location form")
+            return False
+        if self.verify_success():
+            print(f"INFO: Successfully added location [{location}] for fencing-sbd on [{node}]")
+            return True
+        print(f"ERROR: Could not create location [{location}]")
+        return False
+
+    def test_remove_location(self, location):
+        """Remove a location from the Edit Configuration Constraints tab."""
+        print(f"TEST: test_remove_location: Remove Location: {location}")
+        return self.remove_rsc(location, Xpath.HREF_CONSTRAINTS)
+
+    def test_add_colocation(self, colocation):
+        """Colocate cool_primitive and fencing-sbd in the Started role."""
+        print(f"TEST: test_add_colocation: Adding colocation [{colocation}]")
+        self.driver.get(f'https://{self.addr}:{self.port}/cib/live/colocations/new')
+        for name, value in [('colocation[id]', colocation), ('colocation[score]', 'INFINITY')]:
+            elem = self.find_element(By.NAME, name)
+            if not elem:
+                print(f"ERROR: Couldn't find text-field [{name}]")
+                return False
+            elem.clear()
+            elem.send_keys(value)
+        for resource_id in ['cool_primitive', 'fencing-sbd']:
+            role = self.find_element(By.NAME, 'temp[value]')
+            if not role:
+                print("ERROR: Couldn't find colocation resource role selector")
+                return False
+            Select(role).select_by_value('Started')
+            resource = self.find_element(
+                By.CSS_SELECTOR, f'select[name="temp[selector]"] option[value="{resource_id}"]')
+            if not resource:
+                print(f"ERROR: Couldn't find [{resource_id}] in colocation resources")
+                return False
+            resource.click()
+        try:
+            submit = WebDriverWait(self.driver, 60).until(
+                EC.element_to_be_clickable((By.XPATH, Xpath.RSC_OK_SUBMIT)))
+            submit.click()
+        except TimeoutException:
+            print("ERROR: Couldn't submit the Create Colocation form")
+            return False
+        if self.verify_success():
+            print(f"INFO: Successfully added colocation [{colocation}]")
+            return True
+        print(f"ERROR: Could not create colocation [{colocation}]")
+        return False
+
+    def test_remove_colocation(self, colocation):
+        """Remove a colocation from the Edit Configuration Constraints tab."""
+        print(f"TEST: test_remove_colocation: Remove Colocation: {colocation}")
+        return self.remove_rsc(colocation, Xpath.HREF_CONSTRAINTS)
+
+    def test_add_order(self, order):
+        """Order cool_primitive before fencing-sbd using the Start action."""
+        print(f"TEST: test_add_order: Adding order [{order}]")
+        self.driver.get(f'https://{self.addr}:{self.port}/cib/live/orders/new')
+        for name, value in [('order[id]', order), ('order[score]', 'Mandatory')]:
+            elem = self.find_element(By.NAME, name)
+            if not elem:
+                print(f"ERROR: Couldn't find text-field [{name}]")
+                return False
+            elem.clear()
+            elem.send_keys(value)
+        symmetrical = self.find_element(By.NAME, 'order[symmetrical]')
+        if not symmetrical:
+            print("ERROR: Couldn't find order symmetrical selector")
+            return False
+        Select(symmetrical).select_by_value('true')
+        for resource_id in ['cool_primitive', 'fencing-sbd']:
+            role = self.find_element(By.NAME, 'temp[value]')
+            if not role:
+                print("ERROR: Couldn't find order resource action selector")
+                return False
+            Select(role).select_by_value('start')
+            resource = self.find_element(
+                By.CSS_SELECTOR, f'select[name="temp[selector]"] option[value="{resource_id}"]')
+            if not resource:
+                print(f"ERROR: Couldn't find [{resource_id}] in order resources")
+                return False
+            resource.click()
+        try:
+            submit = WebDriverWait(self.driver, 60).until(
+                EC.element_to_be_clickable((By.XPATH, Xpath.RSC_OK_SUBMIT)))
+            submit.click()
+        except TimeoutException:
+            print("ERROR: Couldn't submit the Create Order form")
+            return False
+        if self.verify_success():
+            print(f"INFO: Successfully added order [{order}]")
+            return True
+        print(f"ERROR: Could not create order [{order}]")
+        return False
+
+    def test_remove_order(self, order):
+        """Remove a order from the Edit Configuration Constraints tab."""
+        print(f"TEST: test_remove_order: Remove Order: {order}")
+        return self.remove_rsc(order, Xpath.HREF_CONSTRAINTS)
 
     def test_remove_primitive(self, primitive):
         '''

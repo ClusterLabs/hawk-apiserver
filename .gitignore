@@ -24,4 +24,4 @@ __debug_bin*
 /tools/hawk-apiserver_chkpwd
 /tools/common.h
 
-/internal/utils/__pycache__/
+__pycache__/
