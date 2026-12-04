@@ -136,12 +136,6 @@ def main():
     order = 'cool_order'
 
     # Tests to perform
-    if args.virtual_ip:
-        browser.test('test_add_virtual_ip', results, args.virtual_ip)
-        browser.test('test_remove_virtual_ip', results)
-    else:
-        results.set_test_status('test_add_virtual_ip', 'skipped')
-        results.set_test_status('test_remove_virtual_ip', 'skipped')
     browser.test('test_set_fencing_maintenance', results)
     ssh.verify_fencing_in_maintenance(results)
     browser.test('test_disable_fencing_maintenance', results)
@@ -178,6 +172,37 @@ def main():
     browser.test('test_add_order', results, order)
     browser.test('test_remove_order', results, order)
     browser.test('test_remove_primitive', results, primitive)
+    browser.test('test_basic_wizard_verify_health_and_configuration', results)
+    browser.test('test_basic_wizard_email', results)
+    browser.test('test_remove_email', results)
+    if args.virtual_ip:
+        browser.test('test_basic_wizard_virtual_ip', results, args.virtual_ip)
+        browser.test('test_remove_virtual_ip', results)
+    else:
+        results.set_test_status('test_basic_wizard_virtual_ip', 'skipped')
+        results.set_test_status('test_remove_virtual_ip', 'skipped')
+    browser.test('test_db_wizard_mysql', results)
+    browser.test('test_remove_mysql', results)
+    browser.test('test_db_wizard_imddb2', results)
+    browser.test('test_remove_imddb2', results)
+    browser.test('test_db_wizard_oracle', results)
+    browser.test('test_remove_oracle', results)
+    browser.test('test_fencing_wizard_libvirt', results, ssh)
+    browser.test('test_remove_libvirt', results, ssh)
+    browser.test('test_fencing_wizard_sbd', results)
+    browser.test('test_remove_sbd', results)
+    browser.test('test_fencing_wizard_vcenter_rest', results, ssh)
+    browser.test('test_remove_vcenter_rest', results, ssh)
+    results.set_test_status('test_filesystem_wizard_drbd', 'skipped')
+    results.set_test_status('test_remove_drbd', 'skipped')
+    browser.test('test_filesystem_wizard_mount_point', results)
+    browser.test('test_remove_filesystem', results)
+    browser.test('test_filesystem_wizard_gfs2', results)
+    browser.test('test_remove_gfs2', results)
+    results.set_test_status('test_filesystem_wizard_lvm_drbd', 'skipped')
+    results.set_test_status('test_remove_lvm_drbd', 'skipped')
+    results.set_test_status('test_filesystem_wizard_raid_lvm', 'skipped')
+    results.set_test_status('test_remove_raid_lvm', 'skipped')
     browser.test('test_check_cluster_configuration', results, ssh)
     browser.test('test_click_around_edit_conf', results)
     if args.slave:

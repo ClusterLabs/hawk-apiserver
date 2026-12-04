@@ -3,6 +3,8 @@
 """Define Selenium driver related functions and classes to test the HAWK GUI"""
 
 import ipaddress
+import shlex
+import xml.etree.ElementTree as ET
 import time
 from packaging.version import Version
 
@@ -59,7 +61,10 @@ class Xpath:
     HREF_CRM_CONFIG_NODE_PLACEMENT_STRATEGY = '//option[contains(@value, "placement-strategy")]'
     HREF_CONSTRAINTS = '//a[contains(@href, "#constraints")]'
     HREF_DASHBOARD = '//a[contains(@href, "/dashboard")]'
-    HREF_DELETE_FORMAT = '//a[contains(@href, "{}") and contains(@title, "Delete")]'
+    HREF_DELETE_FORMAT = (
+        '//a[substring(@href, string-length(@href) - string-length("/{0}") + 1) = "/{0}"'
+        ' and contains(@title, "Delete")]'
+    )
     HREF_FENCING = '//a[contains(@href, "#fencing")]'
     HREF_NODES = '//a[contains(@href, "#nodes")]'
     HREF_REPORTS = '//a[contains(@href, "/reports")]'
@@ -87,6 +92,9 @@ class Xpath:
     TARGET_ROLE_FORMAT = '//select[contains(@class, "form-control") and contains(@name, "{}[meta][target-role]")]'
     TARGET_ROLE_STARTED = '//option[contains(@value, "tarted")]'
     WIZARDS_BASIC = '//span[contains(@href, "basic")]'
+    WIZARDS_DATABASE = '//span[contains(@href, "database")]'
+    WIZARDS_FENCING = '//span[contains(@href, "fencing")]'
+    WIZARDS_FILESYSTEM = '//span[contains(@href, "file_system")]'
 
 # Move out long strings just to make the code neater
 class LongLiterals:
@@ -290,15 +298,23 @@ class HawkTestDriver:
         self.check_and_click_by_xpath(errmsg, [Xpath.CLICK_OK_SUBMIT])
 
     def check_edit_conf(self):
-        '''
-        Function to check and edit configuration
-        '''
+        """Open Edit Configuration, expanding its menu only when needed."""
         print("INFO: Check edit configuration")
-        time.sleep(1)
-        if Version(self.test_version) >= Version("15"):
-            self.check_and_click_by_xpath("Couldn't find Configuration element", [Xpath.HREF_CONFIGURATION])
-        time.sleep(1)
-        self.check_and_click_by_xpath("Couldn't find Edit Configuration element", [Xpath.HREF_CONFIG_EDIT])
+        try:
+            wait = WebDriverWait(self.driver, 60 * self.timeout_scale)
+            if Version(self.test_version) >= Version("15"):
+                edit_conf = wait.until(EC.presence_of_element_located(
+                    (By.XPATH, Xpath.HREF_CONFIG_EDIT)))
+                if not edit_conf.is_displayed():
+                    configuration = wait.until(EC.element_to_be_clickable(
+                        (By.XPATH, Xpath.HREF_CONFIGURATION)))
+                    configuration.click()
+            edit_conf = wait.until(EC.element_to_be_clickable(
+                (By.XPATH, Xpath.HREF_CONFIG_EDIT)))
+            edit_conf.click()
+        except TimeoutException:
+            print("ERROR: Couldn't open Edit Configuration")
+            self.test_status = False
 
     def check_and_click_by_xpath(self, errmsg, xpath_exps):
         '''
@@ -1292,7 +1308,606 @@ class HawkTestDriver:
         self.check_and_click_by_xpath("while checking around edit configuration", click_list)
         return self.test_status
 
-    def test_add_virtual_ip(self, virtual_ip):
+    def test_basic_wizard_verify_health_and_configuration(self):
+        """Run the Health wizard and check its final success notification."""
+        print("TEST: test_basic_wizard_verify_health_and_configuration: Run Health wizard")
+        self.click_if_major_version("15", 'configuration')
+        if not self.click_on('Wizards'):
+            return False
+        self.check_and_click_by_xpath('while clicking Basic', [Xpath.WIZARDS_BASIC])
+        if not self.test_status or not self.click_on('Verify health and configuration'):
+            return False
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Verify"]')
+        if not elem:
+            print("ERROR: Couldn't find [Verify] button on Health Wizard")
+            return False
+        elem.click()
+        time.sleep(3)
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Apply"]')
+        if not elem:
+            print("ERROR: Couldn't find [Apply] button on Health Wizard")
+            return False
+        elem.click()
+        try:
+            WebDriverWait(self.driver, 180 * self.timeout_scale).until(
+                EC.visibility_of_element_located((
+                    By.CSS_SELECTOR, '.notifications .alert-success')))
+        except TimeoutException:
+            print("ERROR: Health wizard did not complete successfully")
+            return False
+        print("INFO: Health wizard completed successfully")
+        return True
+
+    def test_basic_wizard_email(self):
+        """Run the E-Mail wizard and check its final success notification."""
+        print("TEST: test_basic_wizard_email: Run E-Mail wizard")
+        self.click_if_major_version("15", 'configuration')
+        if not self.click_on('Wizards'):
+            return False
+        self.check_and_click_by_xpath('while clicking Basic', [Xpath.WIZARDS_BASIC])
+        if not self.test_status or not self.click_on('E-Mail'):
+            return False
+        self.fill_value('mailto.id', 'email1')
+        self.fill_value('mailto.email', 'mail1@suse.de')
+        self.fill_value('mailto.subject', 'Subject1')
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Verify"]')
+        if not elem:
+            print("ERROR: Couldn't find [Verify] button on E-Mail Wizard")
+            return False
+        elem.click()
+        time.sleep(3)
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Apply"]')
+        if not elem:
+            print("ERROR: Couldn't find [Apply] button on E-Mail Wizard")
+            return False
+        elem.click()
+        try:
+            WebDriverWait(self.driver, 180 * self.timeout_scale).until(
+                EC.visibility_of_element_located((
+                    By.CSS_SELECTOR, '.notifications .alert-success')))
+        except TimeoutException:
+            print("ERROR: E-Mail wizard did not complete successfully")
+            return False
+        print("INFO: E-Mail wizard completed successfully")
+        return True
+
+    def test_remove_email(self):
+        """Remove the clone and primitive created by the E-Mail wizard."""
+        print("TEST: test_remove_email: Remove E-Mail wizard resources")
+        if not self.remove_rsc('c-email1'):
+            return False
+        self.driver.refresh()
+        return self.remove_rsc('email1')
+
+    def test_db_wizard_mysql(self):
+        """Run the MySQL/MariaDB Database wizard and check its final success notification."""
+        print("TEST: test_db_wizard_mysql: Run MySQL/MariaDB Database wizard")
+        self.click_if_major_version("15", 'configuration')
+        if not self.click_on('Wizards'):
+            return False
+        self.check_and_click_by_xpath('while clicking Database', [Xpath.WIZARDS_DATABASE])
+        if not self.test_status or not self.click_on('MySQL/MariaDB Database'):
+            return False
+        install = self.find_element(By.NAME, 'database.install')
+        if not install:
+            print("ERROR: Couldn't find [install] selector on MySQL Wizard")
+            return False
+        Select(install).select_by_value('false')
+        self.fill_value('database.id', 'mysql1')
+        self.fill_value('database.test_table', 'table1')
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Verify"]')
+        if not elem:
+            print("ERROR: Couldn't find [Verify] button on MySQL/MariaDB Database Wizard")
+            return False
+        elem.click()
+        time.sleep(3)
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Apply"]')
+        if not elem:
+            print("ERROR: Couldn't find [Apply] button on MySQL/MariaDB Database Wizard")
+            return False
+        elem.click()
+        try:
+            WebDriverWait(self.driver, 180 * self.timeout_scale).until(
+                EC.visibility_of_element_located((
+                    By.CSS_SELECTOR, '.notifications .alert-success')))
+        except TimeoutException:
+            print("ERROR: MySQL/MariaDB Database wizard did not complete successfully")
+            return False
+        print("INFO: MySQL/MariaDB Database wizard completed successfully")
+        return True
+
+    def test_remove_mysql(self):
+        """Remove the primitive created by the MySQL wizard."""
+        print("TEST: test_remove_mysql: Remove MySQL wizard resource")
+        return self.remove_rsc('mysql1')
+
+    def test_db_wizard_imddb2(self):
+        """Configure IBM DB2 using the default resource names and settings."""
+        print("TEST: test_db_wizard_imddb2: Run IBM DB2 Database wizard")
+        self.click_if_major_version("15", 'configuration')
+        if not self.click_on('Wizards'):
+            return False
+        self.check_and_click_by_xpath('while clicking Database', [Xpath.WIZARDS_DATABASE])
+        if not self.test_status or not self.click_on('IBM DB2 Database'):
+            return False
+        self.check_and_click_by_xpath('while opening the DB2 Virtual IP step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.fill_value('db2.virtual-ip.ip', '127.0.0.1')
+        self.check_and_click_by_xpath('while opening the DB2 filesystem step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.fill_value('db2.filesystem.device', '/dev/null')
+        self.fill_value('db2.filesystem.options', 'rw')
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Verify"]')
+        if not elem:
+            print("ERROR: Couldn't find [Verify] button on IBM DB2 Wizard")
+            return False
+        elem.click()
+        time.sleep(3)
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Apply"]')
+        if not elem:
+            print("ERROR: Couldn't find [Apply] button on IBM DB2 Wizard")
+            return False
+        elem.click()
+        try:
+            WebDriverWait(self.driver, 180 * self.timeout_scale).until(
+                EC.visibility_of_element_located((
+                    By.CSS_SELECTOR, '.notifications .alert-success')))
+        except TimeoutException:
+            print("ERROR: IBM DB2 wizard did not complete successfully")
+            return False
+        print("INFO: IBM DB2 wizard completed successfully")
+        return True
+
+    def test_remove_imddb2(self):
+        """Remove the group and three primitives created by the DB2 wizard."""
+        print("TEST: test_remove_imddb2: Remove IBM DB2 wizard resources")
+        if not self.remove_rsc('g-db2-database'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('db2-virtual-ip'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('db2-fs'):
+            return False
+        self.driver.refresh()
+        return self.remove_rsc('db2-database')
+
+    def test_db_wizard_oracle(self):
+        """Run the Oracle Database wizard and check its final success notification."""
+        print("TEST: test_db_wizard_oracle: Run Oracle Database wizard")
+        self.click_if_major_version("15", 'configuration')
+        if not self.click_on('Wizards'):
+            return False
+        self.check_and_click_by_xpath('while clicking Database', [Xpath.WIZARDS_DATABASE])
+        if not self.test_status or not self.click_on('Oracle Database'):
+            return False
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Verify"]')
+        if not elem:
+            print("ERROR: Couldn't find [Verify] button on Oracle Database Wizard")
+            return False
+        elem.click()
+        time.sleep(3)
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Apply"]')
+        if not elem:
+            print("ERROR: Couldn't find [Apply] button on Oracle Database Wizard")
+            return False
+        elem.click()
+        try:
+            WebDriverWait(self.driver, 180 * self.timeout_scale).until(
+                EC.visibility_of_element_located((
+                    By.CSS_SELECTOR, '.notifications .alert-success')))
+        except TimeoutException:
+            print("ERROR: Oracle Database wizard did not complete successfully")
+            return False
+        print("INFO: Oracle Database wizard completed successfully")
+        return True
+
+    def test_remove_oracle(self):
+        """Remove the Oracle listener, database and their related constraints."""
+        print("TEST: test_remove_oracle: Remove Oracle wizard resources")
+        if not self.remove_rsc('lsn-oracle'):
+            return False
+        self.driver.refresh()
+        return self.remove_rsc('oracle')
+
+    def test_fencing_wizard_libvirt(self, ssh):
+        """Run the Fencing for libvirt (fence_virsh) wizard and check its final success notification."""
+        print("TEST: test_fencing_wizard_libvirt: Run Fencing for libvirt (fence_virsh) wizard")
+        node = ssh.get_cluster_conf_ssh_output('crm_node --name')
+        if not node:
+            print("ERROR: Couldn't determine the tested server's cluster node name")
+            return False
+        self.click_if_major_version("15", 'configuration')
+        if not self.click_on('Wizards'):
+            return False
+        self.check_and_click_by_xpath('while clicking FENCING', [Xpath.WIZARDS_FENCING])
+        if not self.test_status or not self.click_on('Fencing for libvirt (fence_virsh)'):
+            return False
+        self.fill_value('fence-virsh.id', 'stonith-libvirt')
+        self.fill_value('fence-virsh.target', node.strip())
+        self.fill_value('fence-virsh.ip', '192.0.2.1')
+        self.fill_value('fence-virsh.username', 'root')
+        self.fill_value('fence-virsh.plug', 'guest-node1')
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Verify"]')
+        if not elem:
+            print("ERROR: Couldn't find [Verify] button on Fencing for libvirt (fence_virsh) Wizard")
+            return False
+        elem.click()
+        time.sleep(3)
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Apply"]')
+        if not elem:
+            print("ERROR: Couldn't find [Apply] button on Fencing for libvirt (fence_virsh) Wizard")
+            return False
+        elem.click()
+        try:
+            WebDriverWait(self.driver, 180 * self.timeout_scale).until(
+                EC.visibility_of_element_located((
+                    By.CSS_SELECTOR, '.notifications .alert-success')))
+        except TimeoutException:
+            print("ERROR: Fencing for libvirt (fence_virsh) wizard did not complete successfully")
+            return False
+        print("INFO: Fencing for libvirt (fence_virsh) wizard completed successfully")
+        return True
+
+    def test_remove_libvirt(self, ssh):
+        """Remove the libvirt fencing resource and its related location constraint."""
+        print("TEST: test_remove_libvirt: Remove libvirt wizard resource")
+        node = ssh.get_cluster_conf_ssh_output('crm_node --name')
+        if not node:
+            print("ERROR: Couldn't determine the tested server's cluster node name")
+            return False
+        return self.remove_rsc(f'stonith-libvirt-{node.strip()}')
+
+    def test_fencing_wizard_sbd(self):
+        """Run the SBD, Shared storage based fencing wizard and check its final success notification."""
+        print("TEST: test_fencing_wizard_sbd: Run SBD, Shared storage based fencing wizard")
+        self.click_if_major_version("15", 'configuration')
+        if not self.click_on('Wizards'):
+            return False
+        self.check_and_click_by_xpath('while clicking FENCING', [Xpath.WIZARDS_FENCING])
+        if not self.test_status or not self.click_on('SBD, Shared storage based fencing'):
+            return False
+        self.check_and_click_by_xpath('while opening the optional SBD device step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Verify"]')
+        if not elem:
+            print("ERROR: Couldn't find [Verify] button on SBD, Shared storage based fencing Wizard")
+            return False
+        elem.click()
+        time.sleep(3)
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Apply"]')
+        if not elem:
+            print("ERROR: Couldn't find [Apply] button on SBD, Shared storage based fencing Wizard")
+            return False
+        elem.click()
+        try:
+            WebDriverWait(self.driver, 180 * self.timeout_scale).until(
+                EC.visibility_of_element_located((
+                    By.CSS_SELECTOR, '.notifications .alert-success')))
+        except TimeoutException:
+            print("ERROR: SBD, Shared storage based fencing wizard did not complete successfully")
+            return False
+        print("INFO: SBD, Shared storage based fencing wizard completed successfully")
+        return True
+
+    def test_remove_sbd(self):
+        """Remove the resource created by the SBD wizard."""
+        print("TEST: test_remove_sbd: Remove SBD wizard resource")
+        return self.remove_rsc('sbd-fencing')
+
+    def test_fencing_wizard_vcenter_rest(self, ssh):
+        """Run the Fencing using vCenter REST API wizard and check its final success notification."""
+        print("TEST: test_fencing_wizard_vcenter_rest: Run Fencing using vCenter REST API wizard")
+        node = ssh.get_cluster_conf_ssh_output('crm_node --name')
+        if not node:
+            print("ERROR: Couldn't determine the tested server's cluster node name")
+            return False
+        _, stdout, stderr = ssh.ssh.exec_command('cibadmin --query')
+        cib = stdout.read().decode()
+        if stdout.channel.recv_exit_status() != 0:
+            print(f"ERROR: Couldn't read the original fencing setting: {stderr.read().decode()}")
+            return False
+        properties = ET.fromstring(cib).findall('./configuration/crm_config/cluster_property_set/nvpair')
+        self.vcenter_original_fencing_enabled = next(
+            (prop.get('value') for prop in properties if prop.get('name') == 'fencing-enabled'), None)
+        self.click_if_major_version("15", 'configuration')
+        if not self.click_on('Wizards'):
+            return False
+        self.check_and_click_by_xpath('while clicking FENCING', [Xpath.WIZARDS_FENCING])
+        if not self.test_status or not self.click_on('Fencing using vCenter REST API'):
+            return False
+        self.fill_value('fence-vmware-rest.node_name', node.strip())
+        self.fill_value('fence-vmware-rest.machine_name', 'guest-node1')
+        self.fill_value('fence-vmware-rest.server', '192.0.2.1')
+        self.fill_value('fence-vmware-rest.username', 'administrator@vsphere.local')
+        self.fill_value('fence-vmware-rest.password', 'test-password')
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Verify"]')
+        if not elem:
+            print("ERROR: Couldn't find [Verify] button on Fencing using vCenter REST API Wizard")
+            return False
+        elem.click()
+        time.sleep(3)
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Apply"]')
+        if not elem:
+            print("ERROR: Couldn't find [Apply] button on Fencing using vCenter REST API Wizard")
+            return False
+        elem.click()
+        try:
+            WebDriverWait(self.driver, 180 * self.timeout_scale).until(
+                EC.visibility_of_element_located((
+                    By.CSS_SELECTOR, '.notifications .alert-success')))
+        except TimeoutException:
+            print("ERROR: Fencing using vCenter REST API wizard did not complete successfully")
+            return False
+        print("INFO: Fencing using vCenter REST API wizard completed successfully")
+        return True
+
+    def test_remove_vcenter_rest(self, ssh):
+        """Remove the vCenter REST API fencing resource and its related location constraint."""
+        print("TEST: test_remove_vcenter_rest: Remove vCenter REST API wizard resource")
+        node = ssh.get_cluster_conf_ssh_output('crm_node --name')
+        if not node:
+            print("ERROR: Couldn't determine the tested server's cluster node name")
+            return False
+        removed = self.remove_rsc(f'vcenter-fencing-{node.strip()}')
+        if not hasattr(self, 'vcenter_original_fencing_enabled'):
+            print("ERROR: Original fencing setting was not captured; cannot restore it")
+            return False
+        original = self.vcenter_original_fencing_enabled
+        command = 'crm_attribute --type crm_config --name fencing-enabled'
+        command += ' --delete' if original is None else ' --update ' + shlex.quote(original)
+        _, stdout, stderr = ssh.ssh.exec_command(command)
+        if stdout.channel.recv_exit_status() != 0:
+            print(f"ERROR: Couldn't restore the original fencing setting: {stderr.read().decode()}")
+            return False
+        print("INFO: Restored the original fencing setting")
+        return removed
+
+    def test_filesystem_wizard_drbd(self):
+        """Run the DRBD Block Device wizard and check its final success notification."""
+        print("TEST: test_filesystem_wizard_drbd: Run DRBD Block Device wizard")
+        self.click_if_major_version("15", 'configuration')
+        if not self.click_on('Wizards'):
+            return False
+        self.check_and_click_by_xpath('while clicking File System', [Xpath.WIZARDS_FILESYSTEM])
+        if not self.test_status or not self.click_on('DRBD Block Device'):
+            return False
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Verify"]')
+        if not elem:
+            print("ERROR: Couldn't find [Verify] button on DRBD Block Device Wizard")
+            return False
+        elem.click()
+        time.sleep(3)
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Apply"]')
+        if not elem:
+            print("ERROR: Couldn't find [Apply] button on DRBD Block Device Wizard")
+            return False
+        elem.click()
+        try:
+            notification = WebDriverWait(self.driver, 180 * self.timeout_scale).until(
+                EC.visibility_of_element_located((
+                    By.CSS_SELECTOR, '.notifications .alert-success, .notifications .alert-danger')))
+            if 'alert-danger' in notification.get_attribute('class').split():
+                print(f"ERROR: DRBD wizard failed: {notification.text}")
+                return False
+        except TimeoutException:
+            print("ERROR: DRBD Block Device wizard did not complete successfully")
+            return False
+        print("INFO: DRBD Block Device wizard completed successfully")
+        return True
+
+    def test_remove_drbd(self):
+        """Remove the promotable clone and primitive created by the DRBD wizard."""
+        print("TEST: test_remove_drbd: Remove DRBD wizard resources")
+        if not self.remove_rsc('promotable-drbd-data'):
+            return False
+        self.driver.refresh()
+        return self.remove_rsc('drbd-data')
+
+    def test_filesystem_wizard_mount_point(self):
+        """Run the File System (mount point) wizard and check its final success notification."""
+        print("TEST: test_filesystem_wizard_mount_point: Run File System (mount point) wizard")
+        self.click_if_major_version("15", 'configuration')
+        if not self.click_on('Wizards'):
+            return False
+        self.check_and_click_by_xpath('while clicking File System', [Xpath.WIZARDS_FILESYSTEM])
+        if not self.test_status or not self.click_on('File System (mount point)'):
+            return False
+        self.fill_value('filesystem.id', 'filesystem1')
+        self.fill_value('filesystem.device', '/dev/null')
+        self.fill_value('filesystem.directory', '/mnt/filesystem1')
+        self.fill_value('filesystem.fstype', 'xfs')
+        self.fill_value('filesystem.options', 'rw')
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Verify"]')
+        if not elem:
+            print("ERROR: Couldn't find [Verify] button on File System (mount point) Wizard")
+            return False
+        elem.click()
+        time.sleep(3)
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Apply"]')
+        if not elem:
+            print("ERROR: Couldn't find [Apply] button on File System (mount point) Wizard")
+            return False
+        elem.click()
+        try:
+            WebDriverWait(self.driver, 180 * self.timeout_scale).until(
+                EC.visibility_of_element_located((
+                    By.CSS_SELECTOR, '.notifications .alert-success')))
+        except TimeoutException:
+            print("ERROR: File System (mount point) wizard did not complete successfully")
+            return False
+        print("INFO: File System (mount point) wizard completed successfully")
+        return True
+
+    def test_remove_filesystem(self):
+        """Remove the resource created by the File System mount-point wizard."""
+        print("TEST: test_remove_filesystem: Remove filesystem wizard resource")
+        return self.remove_rsc('filesystem1')
+
+    def test_filesystem_wizard_gfs2(self):
+        """Run the GFS2 File System (Cloned) wizard and check its final success notification."""
+        print("TEST: test_filesystem_wizard_gfs2: Run GFS2 File System (Cloned) wizard")
+        self.click_if_major_version("15", 'configuration')
+        if not self.click_on('Wizards'):
+            return False
+        self.check_and_click_by_xpath('while clicking File System', [Xpath.WIZARDS_FILESYSTEM])
+        if not self.test_status or not self.click_on('GFS2 File System (Cloned)'):
+            return False
+        self.fill_value('gfs2.id', 'bigfs')
+        self.fill_value('gfs2.directory', '/mnt/bigfs')
+        self.fill_value('gfs2.device', '/dev/null')
+        self.fill_value('gfs2.options', 'rw')
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Verify"]')
+        if not elem:
+            print("ERROR: Couldn't find [Verify] button on GFS2 File System (Cloned) Wizard")
+            return False
+        elem.click()
+        time.sleep(3)
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Apply"]')
+        if not elem:
+            print("ERROR: Couldn't find [Apply] button on GFS2 File System (Cloned) Wizard")
+            return False
+        elem.click()
+        try:
+            WebDriverWait(self.driver, 180 * self.timeout_scale).until(
+                EC.visibility_of_element_located((
+                    By.CSS_SELECTOR, '.notifications .alert-success')))
+        except TimeoutException:
+            print("ERROR: GFS2 File System (Cloned) wizard did not complete successfully")
+            return False
+        print("INFO: GFS2 File System (Cloned) wizard completed successfully")
+        return True
+
+    def test_remove_gfs2(self):
+        """Remove the cloned group and resources created by the GFS2 wizard."""
+        print("TEST: test_remove_gfs2: Remove GFS2 wizard resources")
+        if not self.remove_rsc('c-dlm'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('g-dlm'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('bigfs'):
+            return False
+        self.driver.refresh()
+        return self.remove_rsc('dlm')
+
+    def test_filesystem_wizard_lvm_drbd(self):
+        """Run the LVM Group on DRBD wizard and check its final success notification."""
+        print("TEST: test_filesystem_wizard_lvm_drbd: Run LVM Group on DRBD wizard")
+        self.click_if_major_version("15", 'configuration')
+        if not self.click_on('Wizards'):
+            return False
+        self.check_and_click_by_xpath('while clicking File System', [Xpath.WIZARDS_FILESYSTEM])
+        if not self.test_status or not self.click_on('LVM Group on DRBD'):
+            return False
+        self.check_and_click_by_xpath('while opening the DRBD step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.check_and_click_by_xpath('while opening the LVM step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.fill_value('lvm-drbd.lvm.vgname', 'vg1')
+        self.fill_value('lvm-drbd.lvm.vg_access_mode', 'system_id')
+        self.check_and_click_by_xpath('while opening the optional filesystem step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Verify"]')
+        if not elem:
+            print("ERROR: Couldn't find [Verify] button on LVM Group on LVM Group on DRBD Wizard")
+            return False
+        elem.click()
+        time.sleep(3)
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Apply"]')
+        if not elem:
+            print("ERROR: Couldn't find [Apply] button on LVM Group on LVM Group on DRBD Wizard")
+            return False
+        elem.click()
+        try:
+            WebDriverWait(self.driver, 180 * self.timeout_scale).until(
+                EC.visibility_of_element_located((
+                    By.CSS_SELECTOR, '.notifications .alert-success')))
+        except TimeoutException:
+            print("ERROR: LVM Group on DRBD wizard did not complete successfully")
+            return False
+        print("INFO: LVM Group on DRBD wizard completed successfully")
+        return True
+
+    def test_remove_lvm_drbd(self):
+        """Remove the group, promotable clone and primitives from the LVM DRBD wizard."""
+        print("TEST: test_remove_lvm_drbd: Remove LVM Group on DRBD wizard resources")
+        if not self.remove_rsc('g-lvm'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('lvm'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('promotable-drbd-data'):
+            return False
+        self.driver.refresh()
+        return self.remove_rsc('drbd-data')
+
+    def test_filesystem_wizard_raid_lvm(self):
+        """Run the RAID Hosting LVM wizard and check its final success notification."""
+        print("TEST: test_filesystem_wizard_raid_lvm: Run RAID Hosting LVM wizard")
+        self.click_if_major_version("15", 'configuration')
+        if not self.click_on('Wizards'):
+            return False
+        self.check_and_click_by_xpath('while clicking File System', [Xpath.WIZARDS_FILESYSTEM])
+        if not self.test_status or not self.click_on('RAID Hosting LVM'):
+            return False
+        self.check_and_click_by_xpath('while opening the RAID step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.check_and_click_by_xpath('while opening the LVM step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.fill_value('raid-lvm.lvm.vgname', 'vg1')
+        self.fill_value('raid-lvm.lvm.vg_access_mode', 'system_id')
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Verify"]')
+        if not elem:
+            print("ERROR: Couldn't find [Verify] button on RAID Hosting LVM Wizard")
+            return False
+        elem.click()
+        time.sleep(3)
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Apply"]')
+        if not elem:
+            print("ERROR: Couldn't find [Apply] button on RAID Hosting LVM Wizard")
+            return False
+        elem.click()
+        try:
+            WebDriverWait(self.driver, 180 * self.timeout_scale).until(
+                EC.visibility_of_element_located((
+                    By.CSS_SELECTOR, '.notifications .alert-success')))
+        except TimeoutException:
+            print("ERROR: RAID Hosting LVM wizard did not complete successfully")
+            return False
+        print("INFO: RAID Hosting LVM wizard completed successfully")
+        return True
+
+    def test_remove_raid_lvm(self):
+        """Remove the group and primitives created by the RAID Hosting LVM wizard."""
+        print("TEST: test_remove_raid_lvm: Remove RAID Hosting LVM wizard resources")
+        if not self.remove_rsc('g-raid'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('raid1'):
+            return False
+        self.driver.refresh()
+        return self.remove_rsc('lvm')
+
+    def test_basic_wizard_virtual_ip(self, virtual_ip):
         '''
         Add virtual IP from the Wizard
         Args:
@@ -1300,7 +1915,7 @@ class HawkTestDriver:
         Returns:
             boolean: True for successful and False for failure
         '''
-        print("TEST: test_add_virtual_ip: Add virtual IP from the Wizard")
+        print("TEST: test_basic_wizard_virtual_ip: Add virtual IP from the Wizard")
         self.click_if_major_version("15", 'configuration')
         broadcast = str(ipaddress.IPv4Network(virtual_ip, False).broadcast_address)
         virtual_ip, netmask = virtual_ip.split('/')
