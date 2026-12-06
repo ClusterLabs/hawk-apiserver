@@ -10,6 +10,7 @@ on:
 env:
   IP_NODE1: 172.17.0.2
   IP_NODE2: 172.17.0.3
+  VIRTUAL_IP: 172.17.0.100/16
 
 jobs:
   build_examiner:
@@ -102,7 +103,7 @@ jobs:
 
       - name: Run the functional test
         run: |
-          docker run --rm hawk-examiner -H ${IP_NODE1} -s linux --xvfb
+          docker run --rm hawk-examiner -H ${IP_NODE1} -I ${VIRTUAL_IP} -s linux --xvfb
 
       - name: Cleanup
         if: always()

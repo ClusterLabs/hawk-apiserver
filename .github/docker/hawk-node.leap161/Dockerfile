@@ -6,7 +6,7 @@ RUN zypper -n refresh \
  && zypper -n install --no-recommends --allow-downgrade \
       systemd openssh-server iproute2 \
       make gcc go pam-devel pacemaker-devel libqb-devel libxml2-devel git \
-      pacemaker corosync crmsh resource-agents openssl sudo sbd graphviz \
+      pacemaker corosync crmsh resource-agents drbd-utils libdlm lvm2 mdadm fence-agents-virsh fence-agents-vmware-rest fence-agents-sbd openssl sudo sbd graphviz mailx \
  && zypper -n clean -a
 
 # allow root password login (specifically for the tests)
