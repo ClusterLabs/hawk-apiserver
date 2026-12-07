@@ -98,7 +98,7 @@ form.addEventListener("change", markColocationChanged);
 form.addEventListener("input", markColocationChanged);
 document.getElementById("revert-colocation-button")?.addEventListener("click", () => window.location.reload());
 document.getElementById("colocation-back").addEventListener("click", event => {
-    if (colocationChanged && !window.confirm("Any changes will be lost - do you wish to proceed?")) event.preventDefault();
+    if (colocationChanged && !window.confirm("Any changes will be lost - do you want to proceed?")) event.preventDefault();
 });
 const presets = document.getElementById("colocation-score-presets");
 const presetButton = document.getElementById("colocation_score_btn");

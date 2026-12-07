@@ -31,7 +31,7 @@ class DeletePopup extends Popup {
 
         const centerBlock = document.createElement("div");
         centerBlock.className = "text-center";
-        centerBlock.textContent = `Are you sure you wish to delete ${this.#resourceID}?`;
+        centerBlock.textContent = `Are you sure you want to delete ${this.#resourceID}?`;
         modalBody.appendChild(centerBlock);
 
         this._appendModalContentChild(modalBody);

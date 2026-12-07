@@ -36,7 +36,7 @@ clusterConfigForm.addEventListener("submit", async event => {
     finally { clusterConfigApply.disabled = false; }
 });
 clusterConfigForm.querySelector('[name="revert"]').addEventListener("click", () => {
-    if (window.confirm("Any changes will be lost - do you wish to proceed?")) window.location.reload();
+    if (window.confirm("Any changes will be lost - do you want to proceed?")) window.location.reload();
 });
 clusterConfigForm.querySelectorAll(".config-section-toggle").forEach(button => button.addEventListener("click", () => {
     const expanded = button.getAttribute("aria-expanded") !== "true";

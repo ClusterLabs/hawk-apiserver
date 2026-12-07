@@ -28,7 +28,7 @@ class RoleEditor {
 
     confirmDiscard(onConfirm) {
         const popup = new Popup();
-        const body = configElement("div", "Any changes will be lost - do you wish to proceed?", "modal-body");
+        const body = configElement("div", "Any changes will be lost - do you want to proceed?", "modal-body");
         const footer = configElement("div", undefined, "modal-footer");
         const cancel = configElement("button", "Cancel", "btn btn-default");
         const confirm = configElement("button", "OK", "btn btn-primary");

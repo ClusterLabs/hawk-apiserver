@@ -3,7 +3,7 @@ class ProfileRevertPopup extends Popup {
         super();
         const body = document.createElement("div");
         body.className = "modal-body text-center";
-        body.textContent = "Any changes will be lost - do you wish to proceed?";
+        body.textContent = "Any changes will be lost - do you want to proceed?";
         const footer = document.createElement("div");
         footer.className = "modal-footer";
         const cancel = document.createElement("button");

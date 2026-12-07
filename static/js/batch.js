@@ -303,7 +303,7 @@ class BatchPage {
         document.getElementById("btn-apply-batch").onclick = () => this.apply();
         document.getElementById("btn-discard-batch").onclick = event => {
             event.preventDefault();
-            new ConfirmActionPopup(null, null, "Any pending changes to the configuration will be lost - do you wish to proceed?", null, () => this.discard());
+            new ConfirmActionPopup(null, null, "Any pending changes to the configuration will be lost - do you want to proceed?", null, () => this.discard());
         };
         document.getElementById("batch-help").onclick = event => { event.preventDefault(); const popup = new BatchPopup("Batch Mode"); popup.body.textContent = "Configuration changes are made in a shadow copy of the CIB. Show lets you inspect differences and simulate node, resource, and ticket events. Discard returns to the live cluster. Apply commits the staged configuration. Wizards cannot be applied in batch mode."; };
         try { await this.simulate(); }

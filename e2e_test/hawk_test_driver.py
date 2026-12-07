@@ -95,6 +95,7 @@ class Xpath:
     WIZARDS_DATABASE = '//span[contains(@href, "database")]'
     WIZARDS_FENCING = '//span[contains(@href, "fencing")]'
     WIZARDS_FILESYSTEM = '//span[contains(@href, "file_system")]'
+    WIZARDS_NFS = '//span[contains(@href, "nfs")]'
 
 # Move out long strings just to make the code neater
 class LongLiterals:
@@ -1906,6 +1907,171 @@ class HawkTestDriver:
             return False
         self.driver.refresh()
         return self.remove_rsc('lvm')
+
+    def test_nfs_wizard_exportfs(self):
+        """Run the NFS Exported File System wizard and check its final success notification."""
+        print("TEST: test_nfs_wizard_exportfs: Run NFS Exported File System wizard")
+        self.click_if_major_version("15", 'configuration')
+        if not self.click_on('Wizards'):
+            return False
+        self.check_and_click_by_xpath('while clicking NFS', [Xpath.WIZARDS_NFS])
+        if not self.test_status or not self.click_on('NFS Exported File System'):
+            return False
+        self.fill_value('exportfs.clientspec', '127.0.0.1')
+        self.fill_value('exportfs.directory', '/mnt')
+        self.fill_value('exportfs.options', 'rw,mountpoint')
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Verify"]')
+        if not elem:
+            print("ERROR: Couldn't find [Verify] button on NFS Exported NFS Exported File System Wizard")
+            return False
+        elem.click()
+        time.sleep(3)
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Apply"]')
+        if not elem:
+            print("ERROR: Couldn't find [Apply] button on NFS Exported NFS Exported File System Wizard")
+            return False
+        elem.click()
+        try:
+            WebDriverWait(self.driver, 180 * self.timeout_scale).until(
+                EC.visibility_of_element_located((
+                    By.CSS_SELECTOR, '.notifications .alert-success')))
+        except TimeoutException:
+            print("ERROR: NFS Exported File System wizard did not complete successfully")
+            return False
+        print("INFO: NFS Exported File System wizard completed successfully")
+        return True
+
+    def test_remove_exportfs(self):
+        """Remove the resource created by the NFS Exported File System wizard."""
+        print("TEST: test_remove_exportfs: Remove NFS export wizard resource")
+        return self.remove_rsc('exportfs')
+
+    def test_nfs_wizard_server(self):
+        """Run the NFS Server wizard and check its final success notification."""
+        print("TEST: test_nfs_wizard_server: Run NFS Server wizard")
+        self.click_if_major_version("15", 'configuration')
+        if not self.click_on('Wizards'):
+            return False
+        self.check_and_click_by_xpath('while clicking NFS', [Xpath.WIZARDS_NFS])
+        if not self.test_status or not self.click_on('NFS Server'):
+            return False
+        self.fill_value('nfsserver.base-id', 'filesystem1')
+        self.check_and_click_by_xpath('while opening the optional NFSv4 root step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.check_and_click_by_xpath('while opening the exported NFS mount point step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.fill_value('nfsserver.exportfs.clientspec', '127.0.0.1')
+        self.check_and_click_by_xpath('while opening the optional virtual IP step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Verify"]')
+        if not elem:
+            print("ERROR: Couldn't find [Verify] button on NFS Exported NFS Server Wizard")
+            return False
+        elem.click()
+        time.sleep(3)
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Apply"]')
+        if not elem:
+            print("ERROR: Couldn't find [Apply] button on NFS Exported NFS Server Wizard")
+            return False
+        elem.click()
+        try:
+            WebDriverWait(self.driver, 180 * self.timeout_scale).until(
+                EC.visibility_of_element_located((
+                    By.CSS_SELECTOR, '.notifications .alert-success')))
+        except TimeoutException:
+            print("ERROR: NFS Server wizard did not complete successfully")
+            return False
+        print("INFO: NFS Server wizard completed successfully")
+        return True
+
+    def test_remove_nfs_server(self):
+        """Remove the NFS group and export, retaining the base filesystem fixture."""
+        print("TEST: test_remove_nfs_server: Remove NFS Server wizard resources")
+        if not self.remove_rsc('g-nfs'):
+            return False
+        self.driver.refresh()
+        return self.remove_rsc('exportfs')
+
+    def test_nfs_wizard_server_lvm_drbd(self):
+        """Run the NFS Server on LVM and DRBD wizard and check its final success notification."""
+        print("TEST: test_nfs_wizard_server_lvm_drbd: Run NFS Server on LVM and DRBD wizard")
+        self.click_if_major_version("15", 'configuration')
+        if not self.click_on('Wizards'):
+            return False
+        self.check_and_click_by_xpath('while clicking NFS', [Xpath.WIZARDS_NFS])
+        if not self.test_status or not self.click_on('NFS Server on LVM and DRBD'):
+            return False
+        self.check_and_click_by_xpath('while opening the DRBD step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.check_and_click_by_xpath('while opening the LVM step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.fill_value('nfsserver-lvm-drbd.lvm.vg_access_mode', 'system_id')
+        self.check_and_click_by_xpath('while opening the optional example filesystem step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.check_and_click_by_xpath('while opening the optional NFSv4 root step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.check_and_click_by_xpath('while opening the optional NFS export step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.check_and_click_by_xpath('while opening the optional virtual IP step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Verify"]')
+        if not elem:
+            print("ERROR: Couldn't find [Verify] button on NFS Server on LVM and DRBD Wizard")
+            return False
+        elem.click()
+        time.sleep(3)
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Apply"]')
+        if not elem:
+            print("ERROR: Couldn't find [Apply] button on NFS Server on LVM and DRBD Wizard")
+            return False
+        elem.click()
+        try:
+            WebDriverWait(self.driver, 180 * self.timeout_scale).until(
+                EC.visibility_of_element_located((
+                    By.CSS_SELECTOR, '.notifications .alert-success')))
+        except TimeoutException:
+            print("ERROR: NFS Server on LVM and DRBD wizard did not complete successfully")
+            return False
+        print("INFO: NFS Server on LVM and DRBD wizard completed successfully")
+        return True
+
+    def test_remove_nfs_server_lvm_drbd(self):
+        """Remove the groups, clones and primitives from the combined NFS wizard."""
+        print("TEST: test_remove_nfs_server_lvm_drbd: Remove NFS Server on LVM and DRBD resources")
+        if not self.remove_rsc('g-nfs'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('lvm'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('promotable-drbd-data'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('drbd-data'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('cl-nfsserver'):
+            return False
+        self.driver.refresh()
+        return self.remove_rsc('nfsserver')
 
     def test_basic_wizard_virtual_ip(self, virtual_ip):
         '''

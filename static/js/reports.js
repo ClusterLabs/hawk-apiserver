@@ -343,7 +343,7 @@ async function clickCancelReportButton() {
 }
 
 async function clickDeleteReportButton(report, button) {
-    if (!window.confirm(`Are you sure you wish to delete ${report.name}?`)) return;
+    if (!window.confirm(`Are you sure you want to delete ${report.name}?`)) return;
     button.disabled = true;
     try {
         const result = await reportsRequest(`/${encodeURIComponent(report.id)}`, { method: "DELETE" });
