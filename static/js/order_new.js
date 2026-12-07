@@ -93,7 +93,7 @@ form.addEventListener("input", markOrderChanged);
 document.getElementById("order-back").addEventListener("click", event => {
     if (!orderChanged) return;
     if (editingOrder) { event.preventDefault(); const href = event.currentTarget.href; discardOrderChanges(() => { window.location.href = href; }); }
-    else if (!window.confirm("Any changes will be lost - do you wish to proceed?")) event.preventDefault();
+    else if (!window.confirm("Any changes will be lost - do you want to proceed?")) event.preventDefault();
 });
 const presets = document.getElementById("order-score-presets");
 const presetButton = document.getElementById("order_score_btn");
@@ -120,7 +120,7 @@ document.querySelector(`a[href="${statusCIBBase()}/constraints/types"]`).setAttr
 function discardOrderChanges(onConfirm) {
     if (!orderChanged) { onConfirm(); return; }
     const popup = new Popup();
-    const body = configElement("div", "Any changes will be lost - do you wish to proceed?", "modal-body");
+    const body = configElement("div", "Any changes will be lost - do you want to proceed?", "modal-body");
     const footer = configElement("div", undefined, "modal-footer");
     const cancel = configElement("button", "Cancel", "btn btn-default");
     const ok = configElement("button", "OK", "btn btn-primary");
