@@ -211,6 +211,17 @@ def main():
     browser.test('test_remove_filesystem', results)
     results.set_test_status('test_nfs_wizard_server_lvm_drbd', 'skipped')
     results.set_test_status('test_remove_nfs_server_lvm_drbd', 'skipped')
+    browser.test('test_sap_wizard_ascs', results)
+    browser.test('test_remove_sap_ascs', results)
+    browser.test('test_sap_wizard_central_instance', results)
+    browser.test('test_remove_sap_central_instance', results)
+    browser.test('test_sap_wizard_database_instance', results)
+    browser.test('test_remove_sap_database_instance', results)
+    # These wizards need the crmsh LVM script updated from volgrpname to vgname.
+    results.set_test_status('test_sap_wizard_simple_stack', 'skipped')
+    results.set_test_status('test_remove_sap_simple_stack', 'skipped')
+    results.set_test_status('test_sap_wizard_simple_stack_plus', 'skipped')
+    results.set_test_status('test_remove_sap_simple_stack_plus', 'skipped')
     browser.test('test_check_cluster_configuration', results, ssh)
     browser.test('test_click_around_edit_conf', results)
     if args.slave:

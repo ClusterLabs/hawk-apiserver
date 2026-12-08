@@ -96,6 +96,7 @@ class Xpath:
     WIZARDS_FENCING = '//span[contains(@href, "fencing")]'
     WIZARDS_FILESYSTEM = '//span[contains(@href, "file_system")]'
     WIZARDS_NFS = '//span[contains(@href, "nfs")]'
+    WIZARDS_SAP = '//span[contains(@href, "sap")]'
 
 # Move out long strings just to make the code neater
 class LongLiterals:
@@ -812,29 +813,31 @@ class HawkTestDriver:
         print("ERROR: failed to delete dummy_primitive")
         return False
 
-    def remove_rsc(self, name, tab=None):
+    def remove_rsc(self, name, tab=None, fast=True):
         '''
         Remove resources
         Args:
             name (str): name
             tab (str): optional configuration tab XPath
+            fast (bool): halve sleep delays; use False for the original delays
         Returns:
             boolean: True for successful and False for failure
         '''
         print(f"INFO: Remove Resource: {name}")
+        delay_scale = 0.5 if fast else 1
         self.check_edit_conf()
         if tab:
             self.check_and_click_by_xpath("Cannot open configuration tab", [tab])
         # resources list does load again after edit configuration page is loaded
-        time.sleep(10)
+        time.sleep(10 * delay_scale)
         self.check_and_click_by_xpath(f"Cannot delete resource [{name}]", [Xpath.HREF_DELETE_FORMAT.format(name)])
-        time.sleep(2)
+        time.sleep(2 * delay_scale)
         self.check_and_click_by_xpath(f"Cannot confirm delete of resource [{name}]", [Xpath.COMMIT_BTN_DANGER])
-        time.sleep(20)
+        time.sleep(20 * delay_scale)
         self.check_and_click_by_xpath("Couldn't find Edit Configuration element", [Xpath.HREF_CONFIG_EDIT])
         if tab:
             self.check_and_click_by_xpath("Cannot reopen configuration tab", [tab])
-        time.sleep(3)
+        time.sleep(3 * delay_scale)
         if not self.test_status:
             print(f"ERROR: One of the elements required to remove resource [{name}] wasn't found")
             return False
@@ -1600,7 +1603,7 @@ class HawkTestDriver:
     def test_remove_sbd(self):
         """Remove the resource created by the SBD wizard."""
         print("TEST: test_remove_sbd: Remove SBD wizard resource")
-        return self.remove_rsc('sbd-fencing')
+        return self.remove_rsc('sbd-fencing', fast=False)
 
     def test_fencing_wizard_vcenter_rest(self, ssh):
         """Run the Fencing using vCenter REST API wizard and check its final success notification."""
@@ -2072,6 +2075,433 @@ class HawkTestDriver:
             return False
         self.driver.refresh()
         return self.remove_rsc('nfsserver')
+
+    def test_sap_wizard_ascs(self):
+        """Run the SAP ASCS Instance wizard and check its final success notification."""
+        print("TEST: test_sap_wizard_ascs: Run SAP ASCS Instance wizard")
+        self.click_if_major_version("15", 'configuration')
+        if not self.click_on('Wizards'):
+            return False
+        self.check_and_click_by_xpath('while clicking SAP', [Xpath.WIZARDS_SAP])
+        if not self.test_status or not self.click_on('SAP ASCS Instance'):
+            return False
+        self.check_and_click_by_xpath('while opening the SAP instance step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.check_and_click_by_xpath('while opening the virtual IP step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.check_and_click_by_xpath('while opening the filesystem step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.fill_value('sap-as.filesystem.device', '/dev/null')
+        self.fill_value('sap-as.filesystem.fstype', 'xfs')
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Verify"]')
+        if not elem:
+            print("ERROR: Couldn't find [Verify] button on SAP ASCS Instance Wizard")
+            return False
+        elem.click()
+        time.sleep(3)
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Apply"]')
+        if not elem:
+            print("ERROR: Couldn't find [Apply] button on SAP ASCS Instance Wizard")
+            return False
+        elem.click()
+        try:
+            WebDriverWait(self.driver, 180 * self.timeout_scale).until(
+                EC.visibility_of_element_located((
+                    By.CSS_SELECTOR, '.notifications .alert-success')))
+        except TimeoutException:
+            print("ERROR: SAP ASCS Instance wizard did not complete successfully")
+            return False
+        print("INFO: SAP ASCS Instance wizard completed successfully")
+        return True
+
+    def test_remove_sap_ascs(self):
+        """Remove the group and three primitives created by the SAP ASCS wizard."""
+        print("TEST: test_remove_sap_ascs: Remove SAP ASCS wizard resources")
+        if not self.remove_rsc('grp_sap_NA0_sapna0as'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('rsc_sapinst_NA0_ASCS00_sapna0as'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('rsc_fs_NA0_sapna0as'):
+            return False
+        self.driver.refresh()
+        return self.remove_rsc('rsc_ip_NA0_sapna0as')
+
+    def test_sap_wizard_central_instance(self):
+        """Run the SAP Central Instance wizard and check its final success notification."""
+        print("TEST: test_sap_wizard_central_instance: Run SAP Central Instance wizard")
+        self.click_if_major_version("15", 'configuration')
+        if not self.click_on('Wizards'):
+            return False
+        self.check_and_click_by_xpath('while clicking SAP', [Xpath.WIZARDS_SAP])
+        if not self.test_status or not self.click_on('SAP Central Instance'):
+            return False
+        self.check_and_click_by_xpath('while opening the SAP instance step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.check_and_click_by_xpath('while opening the virtual IP step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.check_and_click_by_xpath('while opening the filesystem step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.fill_value('sap-ci.filesystem.device', '/dev/null')
+        self.fill_value('sap-ci.filesystem.fstype', 'xfs')
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Verify"]')
+        if not elem:
+            print("ERROR: Couldn't find [Verify] button on SAP Central Instance Wizard")
+            return False
+        elem.click()
+        time.sleep(3)
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Apply"]')
+        if not elem:
+            print("ERROR: Couldn't find [Apply] button on SAP Central Instance Wizard")
+            return False
+        elem.click()
+        try:
+            WebDriverWait(self.driver, 180 * self.timeout_scale).until(
+                EC.visibility_of_element_located((
+                    By.CSS_SELECTOR, '.notifications .alert-success')))
+        except TimeoutException:
+            print("ERROR: SAP Central Instance wizard did not complete successfully")
+            return False
+        print("INFO: SAP Central Instance wizard completed successfully")
+        return True
+
+    def test_remove_sap_central_instance(self):
+        """Remove the group and three primitives created by the SAP Central wizard."""
+        print("TEST: test_remove_sap_central_instance: Remove SAP Central wizard resources")
+        if not self.remove_rsc('grp_sap_NA0_sapna0ci'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('rsc_sapinst_NA0_DVEBMGS01_sapna0ci'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('rsc_fs_NA0_sapna0ci'):
+            return False
+        self.driver.refresh()
+        return self.remove_rsc('rsc_ip_NA0_sapna0ci')
+
+    def test_sap_wizard_database_instance(self):
+        """Run the SAP Database Instance wizard and check its final success notification."""
+        print("TEST: test_sap_wizard_database_instance: Run SAP Database Instance wizard")
+        self.click_if_major_version("15", 'configuration')
+        if not self.click_on('Wizards'):
+            return False
+        self.check_and_click_by_xpath('while clicking SAP', [Xpath.WIZARDS_SAP])
+        if not self.test_status or not self.click_on('SAP Database Instance'):
+            return False
+        self.check_and_click_by_xpath('while opening the SAP database step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.check_and_click_by_xpath('while opening the virtual IP step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.check_and_click_by_xpath('while opening the filesystem step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.fill_value('sap-db.filesystem.device', '/dev/null')
+        self.fill_value('sap-db.filesystem.fstype', 'xfs')
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Verify"]')
+        if not elem:
+            print("ERROR: Couldn't find [Verify] button on SAP Database Instance Wizard")
+            return False
+        elem.click()
+        time.sleep(3)
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Apply"]')
+        if not elem:
+            print("ERROR: Couldn't find [Apply] button on SAP Database Instance Wizard")
+            return False
+        elem.click()
+        try:
+            WebDriverWait(self.driver, 180 * self.timeout_scale).until(
+                EC.visibility_of_element_located((
+                    By.CSS_SELECTOR, '.notifications .alert-success')))
+        except TimeoutException:
+            print("ERROR: SAP Database Instance wizard did not complete successfully")
+            return False
+        print("INFO: SAP Database Instance wizard completed successfully")
+        return True
+
+    def test_remove_sap_database_instance(self):
+        """Remove the group and three primitives created by the SAP Database wizard."""
+        print("TEST: test_remove_sap_database_instance: Remove SAP Database wizard resources")
+        if not self.remove_rsc('rsc_sabdb_NA0'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('rsc_fs_NA0_sapna0db'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('grp_sapdb_NA0'):
+            return False
+        self.driver.refresh()
+        return self.remove_rsc('rsc_ip_NA0_sapna0db')
+
+    def test_sap_wizard_simple_stack(self):
+        """Run the SAP SimpleStack Instance wizard and check its final success notification."""
+        print("TEST: test_sap_wizard_simple_stack: Run SAP SimpleStack Instance wizard")
+        self.click_if_major_version("15", 'configuration')
+        if not self.click_on('Wizards'):
+            return False
+        self.check_and_click_by_xpath('while clicking SAP', [Xpath.WIZARDS_SAP])
+        if not self.test_status or not self.click_on('SAP SimpleStack Instance'):
+            return False
+        self.check_and_click_by_xpath('while opening the RAID step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.check_and_click_by_xpath('while opening the LVM step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.fill_value('sap-simple-stack.lvm.vg_access_mode', 'system_id')
+        self.check_and_click_by_xpath('while opening the sapmnt filesystem step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.fill_value('sap-simple-stack.filesystem-sapmnt.device', '/dev/null')
+        self.fill_value('sap-simple-stack.filesystem-sapmnt.fstype', 'xfs')
+        self.check_and_click_by_xpath('while opening the /usr/sap filesystem step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.fill_value('sap-simple-stack.filesystem-usrsap.device', '/dev/null')
+        self.fill_value('sap-simple-stack.filesystem-usrsap.fstype', 'xfs')
+        self.check_and_click_by_xpath('while opening the SAP database step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.check_and_click_by_xpath('while opening the database virtual IP step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.check_and_click_by_xpath('while opening the database filesystem step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.fill_value('sap-simple-stack.filesystem-db.device', '/dev/null')
+        self.fill_value('sap-simple-stack.filesystem-db.fstype', 'xfs')
+        self.check_and_click_by_xpath('while opening the ASCS instance step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.check_and_click_by_xpath('while opening the ASCS virtual IP step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.check_and_click_by_xpath('while opening the Central Instance step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.check_and_click_by_xpath('while opening the Central Instance virtual IP step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Verify"]')
+        if not elem:
+            print("ERROR: Couldn't find [Verify] button on SAP SimpleStack Instance Wizard")
+            return False
+        elem.click()
+        time.sleep(3)
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Apply"]')
+        if not elem:
+            print("ERROR: Couldn't find [Apply] button on SAP SimpleStack Instance Wizard")
+            return False
+        elem.click()
+        try:
+            WebDriverWait(self.driver, 180 * self.timeout_scale).until(
+                EC.visibility_of_element_located((
+                    By.CSS_SELECTOR, '.notifications .alert-success')))
+        except TimeoutException:
+            print("ERROR: SAP SimpleStack Instance wizard did not complete successfully")
+            return False
+        print("INFO: SAP SimpleStack Instance wizard completed successfully")
+        return True
+
+    def test_remove_sap_simple_stack(self):
+        """Remove the primitives and group created by the SAP SimpleStack wizard."""
+        print("TEST: test_remove_sap_simple_stack: Remove SAP SimpleStack wizard resources")
+        if not self.remove_rsc('rsc_sapinst_NA0_ASCS00_sapna0as'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('rsc_sapinst_NA0_DVEBMGS01_sapna0ci'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('rsc_sabdb_NA0'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('rsc_ip_NA0_sapna0as'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('rsc_ip_NA0_sapna0ci'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('rsc_ip_NA0_sapna0db'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('raid1'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('lvm'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('rsc_fs_NA0_usrsap'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('rsc_fs_NA0_sapmnt'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('grp_sap_NA0'):
+            return False
+        self.driver.refresh()
+        return self.remove_rsc('rsc_fs_NA0_sapna0db')
+
+    def test_sap_wizard_simple_stack_plus(self):
+        """Run the SAP SimpleStack+ Instance wizard and check its final success notification."""
+        print("TEST: test_sap_wizard_simple_stack_plus: Run SAP SimpleStack+ Instance wizard")
+        self.click_if_major_version("15", 'configuration')
+        if not self.click_on('Wizards'):
+            return False
+        self.check_and_click_by_xpath('while clicking SAP', [Xpath.WIZARDS_SAP])
+        if not self.test_status or not self.click_on('SAP SimpleStack+ Instance'):
+            return False
+        self.check_and_click_by_xpath('while opening the RAID step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.check_and_click_by_xpath('while opening the LVM step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.fill_value('sap-simple-stack-plus.lvm.vg_access_mode', 'system_id')
+        self.check_and_click_by_xpath('while opening the sapmnt filesystem step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.fill_value('sap-simple-stack-plus.filesystem-sapmnt.device', '/dev/null')
+        self.fill_value('sap-simple-stack-plus.filesystem-sapmnt.fstype', 'xfs')
+        self.check_and_click_by_xpath('while opening the /usr/sap filesystem step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.fill_value('sap-simple-stack-plus.filesystem-usrsap.device', '/dev/null')
+        self.fill_value('sap-simple-stack-plus.filesystem-usrsap.fstype', 'xfs')
+        self.check_and_click_by_xpath('while opening the SAP database step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.check_and_click_by_xpath('while opening the database virtual IP step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.check_and_click_by_xpath('while opening the database filesystem step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.fill_value('sap-simple-stack-plus.filesystem-db.device', '/dev/null')
+        self.fill_value('sap-simple-stack-plus.filesystem-db.fstype', 'xfs')
+        self.check_and_click_by_xpath('while opening the ASCS instance step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.check_and_click_by_xpath('while opening the ASCS virtual IP step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.check_and_click_by_xpath('while opening the ASCS filesystem step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.fill_value('sap-simple-stack-plus.filesystem-as.device', '/dev/null')
+        self.fill_value('sap-simple-stack-plus.filesystem-as.fstype', 'xfs')
+        self.check_and_click_by_xpath('while opening the Central Instance step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.check_and_click_by_xpath('while opening the Central Instance virtual IP step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.check_and_click_by_xpath('while opening the Central Instance filesystem step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.fill_value('sap-simple-stack-plus.filesystem-ci.device', '/dev/null')
+        self.fill_value('sap-simple-stack-plus.filesystem-ci.fstype', 'xfs')
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Verify"]')
+        if not elem:
+            print("ERROR: Couldn't find [Verify] button on SAP SimpleStack+ Instance Wizard")
+            return False
+        elem.click()
+        time.sleep(3)
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Apply"]')
+        if not elem:
+            print("ERROR: Couldn't find [Apply] button on SAP SimpleStack+ Instance Wizard")
+            return False
+        elem.click()
+        try:
+            WebDriverWait(self.driver, 180 * self.timeout_scale).until(
+                EC.visibility_of_element_located((
+                    By.CSS_SELECTOR, '.notifications .alert-success')))
+        except TimeoutException:
+            print("ERROR: SAP SimpleStack+ Instance wizard did not complete successfully")
+            return False
+        print("INFO: SAP SimpleStack+ Instance wizard completed successfully")
+        return True
+
+    def test_remove_sap_simple_stack_plus(self):
+        """Remove the primitives and group created by the SAP SimpleStack+ wizard."""
+        print("TEST: test_remove_sap_simple_stack_plus: Remove SAP SimpleStack+ wizard resources")
+        if not self.remove_rsc('rsc_sapinst_NA0_ASCS00_sapna0as'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('rsc_sapinst_NA0_DVEBMGS01_sapna0ci'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('rsc_sabdb_NA0'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('rsc_ip_NA0_sapna0as'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('rsc_ip_NA0_sapna0ci'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('rsc_ip_NA0_sapna0db'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('raid1'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('lvm'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('rsc_fs_NA0_sapna0as'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('rsc_fs_NA0_sapna0ci'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('rsc_fs_NA0_sapmnt'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('grp_sap_NA0'):
+            return False
+        self.driver.refresh()
+        return self.remove_rsc('rsc_fs_NA0_sapna0db')
 
     def test_basic_wizard_virtual_ip(self, virtual_ip):
         '''
