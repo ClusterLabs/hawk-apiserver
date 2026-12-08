@@ -376,7 +376,7 @@ class HawkTestDriver:
         Returns:
             boolean: True if successful or False if failed
         '''
-        print("TEST: test_set_stonith_maintenance: Placing fencing-sbd|stonith-sbd in maintenance")
+        print("TEST: monitoring_status_fencing_maintenance_enable: Placing fencing-sbd|stonith-sbd in maintenance")
 
         if self.find_element(By.XPATH, Xpath.RSC_ROWS_NEW):
             totalrows = len(self.driver.find_elements(By.XPATH, Xpath.RSC_ROWS_NEW))
@@ -397,7 +397,7 @@ class HawkTestDriver:
         Returns:
             boolean: True if successful or False if failed
         '''
-        print("TEST: test_disable_stonith_maintenance: Re-activating fencing-sbd|stonith-sbd")
+        print("TEST: monitoring_status_fencing_maintenance_disable: Re-activating fencing-sbd|stonith-sbd")
         self.check_and_click_by_xpath(Error.FENCING_ERR_OFF, [Xpath.FENCING_MAINT_OFF, Xpath.COMMIT_BTN_DANGER])
         if self.verify_success():
             print("INFO: fencing-sbd|stonith-sbd successfully reactivated")
