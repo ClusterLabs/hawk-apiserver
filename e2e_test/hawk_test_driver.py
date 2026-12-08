@@ -1296,6 +1296,102 @@ class HawkTestDriver:
         return self.test_status
 
 
+    def test_edit_current_node(self, ssh):
+        """Edit the current node through Edit Configuration and add foo=bar."""
+        print("TEST: test_edit_current_node: Add foo=bar to the current node")
+        node = ssh.get_cluster_conf_ssh_output('crm_node --name')
+        if not node:
+            print("ERROR: Couldn't determine the current node name")
+            return False
+        self.check_edit_conf()
+        self.check_and_click_by_xpath("Click on Nodes", [Xpath.HREF_NODES])
+        self.check_and_click_by_xpath("Cannot edit the current node", [
+            f'//tr[td[normalize-space(.)="{node.strip()}"]]//a[contains(@href, "/nodes/") and contains(@href, "/edit")]'
+        ])
+        if not self.test_status:
+            return False
+        host = self.find_element(By.ID, 'kvgroup-node_attributes')
+        if not host:
+            print("ERROR: Couldn't find the node attributes control")
+            return False
+        loaded = self.driver.execute_async_script(
+            "const done = arguments[arguments.length - 1];"
+            "arguments[0].loaded.then(done);", host)
+        if not loaded:
+            print("ERROR: Couldn't load the node attributes")
+            return False
+        name = host.shadow_root.find_element(
+            By.CSS_SELECTOR, 'input[aria-label="Instance attribute name"]')
+        name.clear()
+        name.send_keys('foo')
+        host.shadow_root.find_element(By.CSS_SELECTOR, 'button[title="Add Attribute"]').click()
+        value = host.shadow_root.find_element(By.CSS_SELECTOR, 'input[aria-label="foo"]')
+        value.clear()
+        value.send_keys('bar')
+        self.check_and_click_by_xpath("Cannot apply the node attributes", [Xpath.RSC_OK_SUBMIT])
+        if not self.test_status or not self.verify_success():
+            print("ERROR: Couldn't update the node attributes")
+            return False
+        self.driver.refresh()
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                lambda driver: driver.find_element(By.ID, 'kvgroup-node_attributes')
+                .shadow_root.find_element(By.CSS_SELECTOR, 'input[aria-label="foo"]')
+                .get_attribute('value') == 'bar')
+        except TimeoutException:
+            print("ERROR: The node attribute foo=bar was not saved")
+            return False
+        print("INFO: Successfully saved node attribute foo=bar")
+        return True
+
+    def test_remove_current_node_attribute(self, ssh):
+        """Remove the foo attribute added by test_edit_current_node."""
+        print("TEST: test_remove_current_node_attribute: Remove foo from the current node")
+        node = ssh.get_cluster_conf_ssh_output('crm_node --name')
+        if not node:
+            print("ERROR: Couldn't determine the current node name")
+            return False
+        self.check_edit_conf()
+        self.check_and_click_by_xpath("Click on Nodes", [Xpath.HREF_NODES])
+        self.check_and_click_by_xpath("Cannot edit the current node", [
+            f'//tr[td[normalize-space(.)="{node.strip()}"]]//a[contains(@href, "/nodes/") and contains(@href, "/edit")]'
+        ])
+        if not self.test_status:
+            return False
+        host = self.find_element(By.ID, 'kvgroup-node_attributes')
+        if not host:
+            print("ERROR: Couldn't find the node attributes control")
+            return False
+        loaded = self.driver.execute_async_script(
+            "const done = arguments[arguments.length - 1];"
+            "arguments[0].loaded.then(done);", host)
+        if not loaded:
+            print("ERROR: Couldn't load the node attributes")
+            return False
+        value = host.shadow_root.find_element(By.CSS_SELECTOR, 'input[aria-label="foo"]')
+        row = value.find_element(By.XPATH, './ancestor::div[contains(@class, "kvsection-row")]')
+        row.find_element(By.CSS_SELECTOR, 'button[title="Remove Attribute"]').click()
+        self.check_and_click_by_xpath("Cannot apply the node attributes", [Xpath.RSC_OK_SUBMIT])
+        if not self.test_status or not self.verify_success():
+            print("ERROR: Couldn't remove the node attribute")
+            return False
+        self.driver.refresh()
+        host = self.find_element(By.ID, 'kvgroup-node_attributes')
+        if not host:
+            print("ERROR: Couldn't find the node attributes control after reloading")
+            return False
+        loaded = self.driver.execute_async_script(
+            "const done = arguments[arguments.length - 1];"
+            "arguments[0].loaded.then(done);", host)
+        if not loaded:
+            print("ERROR: Couldn't reload the node attributes")
+            return False
+        if host.shadow_root.find_elements(By.CSS_SELECTOR, 'input[aria-label="foo"]'):
+            print("ERROR: The node attribute foo was not removed")
+            return False
+        print("INFO: Successfully removed node attribute foo")
+        return True
+
     def test_click_around_edit_conf(self):
         '''
         Click around edit conf

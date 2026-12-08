@@ -231,6 +231,8 @@ def main():
     results.set_test_status('test_system_wizard_cryptctl', 'skipped')
     results.set_test_status('test_remove_cryptctl', 'skipped')
     browser.test('test_check_cluster_configuration', results, ssh)
+    browser.test('test_edit_current_node', results, ssh)
+    browser.test('test_remove_current_node_attribute', results, ssh)
     browser.test('test_click_around_edit_conf', results)
     if args.slave:
         browser.addr = args.slave
