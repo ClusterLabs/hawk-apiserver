@@ -18,11 +18,11 @@ class ResultSet:
         Constructor function to initialize mandatory data for results_set
         '''
         # list my_tests stores callable functions of test cases
-        # from HawkTestDriver methods starts with test_
+        # from HawkTestDriver methods with menu-based test prefixes
         self.my_tests = []
         self.start_time = time.time()
         for func in dir(HawkTestDriver):
-            if func.startswith('test_') and callable(getattr(HawkTestDriver, func)):
+            if func.startswith(('monitoring_', 'troubleshooting_', 'configuration_')) and callable(getattr(HawkTestDriver, func)):
                 self.my_tests.append(func)
         # dict results_set initialize
         self.results_set = {'tests': [], 'info': {}, 'summary': {}}

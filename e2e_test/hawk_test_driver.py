@@ -369,7 +369,7 @@ class HawkTestDriver:
                 self.driver.save_screenshot(f'{testname}.png')
         self._close()
 
-    def test_set_fencing_maintenance(self):
+    def monitoring_status_fencing_maintenance_enable(self):
         '''
         Set FENCING/sbd in maintenance. Assumes fencing-sbd|stonith-sbd resource is the last one listed on the
         resources table
@@ -391,7 +391,7 @@ class HawkTestDriver:
         print("ERROR: failed to place fencing-sbd|stonith-sbd in maintenance mode")
         return False
 
-    def test_disable_fencing_maintenance(self):
+    def monitoring_status_fencing_maintenance_disable(self):
         '''
         Disable maintenance in FENCING/sbd
         Returns:
@@ -405,13 +405,13 @@ class HawkTestDriver:
         print("ERROR: failed to reactive fencing-sbd|stonith-sbd from maintenance mode")
         return False
 
-    def test_view_details_first_node(self):
+    def monitoring_status_node_details(self):
         '''
         Checking details of first cluster node
         Returns:
             boolean: test_status
         '''
-        print("TEST: test_view_details_first_node: Checking details of first cluster node")
+        print("TEST: monitoring_status_node_details: Checking details of first cluster node")
         self.click_on('Nodes')
         self.check_and_click_by_xpath("Click on Nodes", [Xpath.HREF_NODES])
         self.check_and_click_by_xpath("Could not find first node pull down menu", [Xpath.NODE_DETAILS])
@@ -420,13 +420,13 @@ class HawkTestDriver:
         time.sleep(self.timeout_scale)
         return self.test_status
 
-    def test_clear_state_first_node(self):
+    def monitoring_status_node_state_clear(self):
         '''
         Clear state for first node
         Returns:
             boolean: True for successful and False for failure
         '''
-        print("TEST: test_clear_state_first_node")
+        print("TEST: monitoring_status_node_state_clear")
         self.click_on('Nodes')
         self.check_and_click_by_xpath("Click on Nodes", [Xpath.HREF_NODES])
         self.check_and_click_by_xpath("Could not find pull down menu for first cluster node",
@@ -441,13 +441,13 @@ class HawkTestDriver:
         print("ERROR: failed to clear state of the first node")
         return False
 
-    def test_set_first_node_maintenance(self):
+    def monitoring_status_node_maintenance_enable(self):
         '''
         Switch the first node to maintenance
         Returns:
             boolean: True for successful and False for failure
         '''
-        print("TEST: test_set_first_node_maintenance: switching node to maintenance")
+        print("TEST: monitoring_status_node_maintenance_enable: switching node to maintenance")
         self.click_on('Nodes')
         self.check_and_click_by_xpath("Click on Nodes", [Xpath.HREF_NODES])
         self.check_and_click_by_xpath(Error.MAINT_TOGGLE_ERR, [Xpath.NODE_MAINT, Xpath.COMMIT_BTN_DANGER])
@@ -457,13 +457,13 @@ class HawkTestDriver:
         print("ERROR: failed to switch node to maintenance mode")
         return False
 
-    def test_disable_maintenance_first_node(self):
+    def monitoring_status_node_maintenance_disable(self):
         '''
         Switch the first node to ready (disable maintenance)
         Returns:
             boolean: True for successful and False for failure
         '''
-        print("TEST: test_disable_maintenance_first_node: switching node to ready")
+        print("TEST: monitoring_status_node_maintenance_disable: switching node to ready")
         self.click_on('Nodes')
         self.check_and_click_by_xpath("Click on Nodes", [Xpath.HREF_NODES])
         self.check_and_click_by_xpath(Error.MAINT_TOGGLE_ERR, [Xpath.NODE_READY, Xpath.COMMIT_BTN_DANGER])
@@ -473,7 +473,7 @@ class HawkTestDriver:
         print("ERROR: failed to switch node to ready mode")
         return False
 
-    def test_add_new_cluster(self, cluster):
+    def monitoring_dashboard_cluster_add(self, cluster):
         '''
         Add new cluster
         Args:
@@ -481,7 +481,7 @@ class HawkTestDriver:
         Returns:
             boolean: True for successful and False for failure
         '''
-        print("TEST: test_add_new_cluster")
+        print("TEST: monitoring_dashboard_cluster_add")
         self.click_on('Dashboard')
         self.check_and_click_by_xpath("Click on Dashboard", [Xpath.HREF_DASHBOARD])
         elem = self.find_element(By.CLASS_NAME, "btn-default")
@@ -513,7 +513,7 @@ class HawkTestDriver:
                 time.sleep(1 + self.timeout_scale)
         return False
 
-    def test_remove_cluster(self, cluster):
+    def monitoring_dashboard_cluster_delete(self, cluster):
         '''
         Remove cluster
         Args:
@@ -521,7 +521,7 @@ class HawkTestDriver:
         Returns:
             boolean: True for successful and False for failure
         '''
-        print("TEST: test_remove_cluster")
+        print("TEST: monitoring_dashboard_cluster_delete")
         self.click_on('Dashboard')
         self.check_and_click_by_xpath("Click on Dashboard", [Xpath.HREF_DASHBOARD])
         elem = self.find_element(By.PARTIAL_LINK_TEXT, cluster)
@@ -556,25 +556,25 @@ class HawkTestDriver:
         print(f"ERROR: Could not remove cluster [{cluster}]")
         return False
 
-    def test_click_on_history(self):
+    def troubleshooting_history_open(self):
         '''
         Click on history
         Returns:
             boolean: True for successful and False for failure
         '''
-        print("TEST: test_click_on_history")
+        print("TEST: troubleshooting_history_open")
         self.click_if_major_version("15", 'troubleshooting')
         if not self.test_status:
             return False
         return self.click_on('History')
 
-    def test_generate_report(self):
+    def troubleshooting_reports_generate(self):
         '''
         Click on Generate report
         Returns:
             boolean: True for successful and False for failure
         '''
-        print("TEST: test_generate_report: click on Generate report")
+        print("TEST: troubleshooting_reports_generate: click on Generate report")
         self.click_if_major_version("15", 'troubleshooting')
         self.click_on('History')
         self.check_and_click_by_xpath("Click on History", [Xpath.HREF_REPORTS])
@@ -588,19 +588,19 @@ class HawkTestDriver:
         print("ERROR: failed to generate report")
         return False
 
-    def test_click_on_command_log(self):
+    def troubleshooting_command_log_open(self):
         '''
         Click on command log
         Returns:
             boolean: True for successful and False for failure
         '''
-        print("TEST: test_click_on_command_log")
+        print("TEST: troubleshooting_command_log_open")
         self.click_if_major_version("15", 'troubleshooting')
         if not self.test_status:
             return False
         return self.click_on('Command Log')
 
-    def test_add_primitive(self, primitive):
+    def configuration_resources_primitive_add(self, primitive):
         '''
         Add primitive resources
         Args:
@@ -608,7 +608,7 @@ class HawkTestDriver:
         Returns:
             boolean: True for successful and False for failure
         '''
-        print(f"TEST: test_add_primitive: Add Resources: Primitive {primitive}")
+        print(f"TEST: configuration_resources_primitive_add: Add Resources: Primitive {primitive}")
         self.click_if_major_version("15", 'configuration')
         self.click_on('Resource')
         self.check_and_click_by_xpath("Click on Add Resource", [Xpath.RESOURCES_TYPES])
@@ -671,14 +671,14 @@ class HawkTestDriver:
             print(f"ERROR: Could not create primitive [{primitive}]")
         return status
 
-    def test_copy_primitive(self):
+    def monitoring_status_primitive_copy(self):
         '''
         Copy the cool_primitive into dum_primitive. This assumes the cool_primitive
         resource is the first entry in the resources table
         Returns:
             boolean: True if successful or False if failed
         '''
-        print("TEST: test_copy_primitive: cool_primitive --> cool_primitive + dum_primitive")
+        print("TEST: monitoring_status_primitive_copy: cool_primitive --> cool_primitive + dum_primitive")
         resource_number_from_top = 1 # 1. cool_primitive, 2. fencing-sbd|stonith-sbd
         copy_btn = None
 
@@ -717,14 +717,14 @@ class HawkTestDriver:
         print("ERROR: failed to copy cool_primitive into dum_primitive")
         return False
 
-    def test_rename_primitive(self):
+    def monitoring_status_primitive_rename(self):
         '''
         Rename the dum_primitive to dummy_primitive. This assumes the dum_primitive
         resource is the second entry in the resources table
         Returns:
             boolean: True if successful or False if failed
         '''
-        print("TEST: test_rename_primitive: dum_primitive --> dummy_primitive")
+        print("TEST: monitoring_status_primitive_rename: dum_primitive --> dummy_primitive")
         resource_number_from_top = 2 # 1. cool_primitive, 2. dum_primitive, 3. fencing-sbd|stonith-sbd
         input_elem = None
 
@@ -773,14 +773,14 @@ class HawkTestDriver:
         print("ERROR: failed to rename dum_primitive into dummy_primitive")
         return False
 
-    def test_delete_primitive(self):
+    def monitoring_status_primitive_delete(self):
         '''
         Delete the dummy_primitive. Assumes dummy_primitive resource is the second one listed on the
         resources table
         Returns:
             boolean: True if successful or False if failed
         '''
-        print("TEST: test_delete_primitive: Delete the dummy_primitive")
+        print("TEST: monitoring_status_primitive_delete: Delete the dummy_primitive")
         resource_number_from_top = 2 # 1. cool_primitive, 2. dummy_primitive, 3. fencing-sbd|stonith-sbd
 
         time.sleep(BIG_TIMEOUT)
@@ -850,9 +850,9 @@ class HawkTestDriver:
         print(f"ERROR: Failed to remove resource [{name}]")
         return False
 
-    def test_add_tag(self, tag):
+    def configuration_resources_tag_add(self, tag):
         """Create a tag referring to the fencing-sbd resource."""
-        print(f"TEST: test_add_tag: Adding tag [{tag}]")
+        print(f"TEST: configuration_resources_tag_add: Adding tag [{tag}]")
         self.driver.get(f'https://{self.addr}:{self.port}/cib/live/tags/new')
         elem = self.find_element(By.NAME, 'tag[id]')
         if not elem:
@@ -879,14 +879,14 @@ class HawkTestDriver:
         print(f"ERROR: Could not create tag [{tag}]")
         return False
 
-    def test_remove_tag(self, tag):
+    def configuration_edit_tags_tag_delete(self, tag):
         """Remove a tag from the Edit Configuration Tags tab."""
-        print(f"TEST: test_remove_tag: Remove Tag: {tag}")
+        print(f"TEST: configuration_edit_tags_tag_delete: Remove Tag: {tag}")
         return self.remove_rsc(tag, Xpath.HREF_TAGS)
 
-    def test_add_alert(self, alert):
+    def configuration_resources_alert_add(self, alert):
         """Create an alert with the path set to a dot."""
-        print(f"TEST: test_add_alert: Adding alert [{alert}]")
+        print(f"TEST: configuration_resources_alert_add: Adding alert [{alert}]")
         self.driver.get(f'https://{self.addr}:{self.port}/cib/live/alerts/new')
         for name, value in [('alert[id]', alert), ('alert[path]', '.')]:
             elem = self.find_element(By.NAME, name)
@@ -908,14 +908,14 @@ class HawkTestDriver:
         print(f"ERROR: Could not create alert [{alert}]")
         return False
 
-    def test_remove_alert(self, alert):
+    def configuration_edit_alerts_alert_delete(self, alert):
         """Remove an alert from the Edit Configuration Alerts tab."""
-        print(f"TEST: test_remove_alert: Remove Alert: {alert}")
+        print(f"TEST: configuration_edit_alerts_alert_delete: Remove Alert: {alert}")
         return self.remove_rsc(alert, Xpath.HREF_ALERTS)
 
-    def test_add_location(self, location, ssh):
+    def configuration_constraints_location_add(self, location, ssh):
         """Prefer fencing-sbd on the tested cluster node with an INFINITY score."""
-        print(f"TEST: test_add_location: Adding location [{location}]")
+        print(f"TEST: configuration_constraints_location_add: Adding location [{location}]")
         node = ssh.get_cluster_conf_ssh_output('crm_node --name')
         if not node:
             print("ERROR: Couldn't determine the tested server's cluster node name")
@@ -962,14 +962,14 @@ class HawkTestDriver:
         print(f"ERROR: Could not create location [{location}]")
         return False
 
-    def test_remove_location(self, location):
+    def configuration_edit_constraints_location_delete(self, location):
         """Remove a location from the Edit Configuration Constraints tab."""
-        print(f"TEST: test_remove_location: Remove Location: {location}")
+        print(f"TEST: configuration_edit_constraints_location_delete: Remove Location: {location}")
         return self.remove_rsc(location, Xpath.HREF_CONSTRAINTS)
 
-    def test_add_colocation(self, colocation):
+    def configuration_constraints_colocation_add(self, colocation):
         """Colocate cool_primitive and fencing-sbd in the Started role."""
-        print(f"TEST: test_add_colocation: Adding colocation [{colocation}]")
+        print(f"TEST: configuration_constraints_colocation_add: Adding colocation [{colocation}]")
         self.driver.get(f'https://{self.addr}:{self.port}/cib/live/colocations/new')
         for name, value in [('colocation[id]', colocation), ('colocation[score]', 'INFINITY')]:
             elem = self.find_element(By.NAME, name)
@@ -1003,14 +1003,14 @@ class HawkTestDriver:
         print(f"ERROR: Could not create colocation [{colocation}]")
         return False
 
-    def test_remove_colocation(self, colocation):
+    def configuration_edit_constraints_colocation_delete(self, colocation):
         """Remove a colocation from the Edit Configuration Constraints tab."""
-        print(f"TEST: test_remove_colocation: Remove Colocation: {colocation}")
+        print(f"TEST: configuration_edit_constraints_colocation_delete: Remove Colocation: {colocation}")
         return self.remove_rsc(colocation, Xpath.HREF_CONSTRAINTS)
 
-    def test_add_order(self, order):
+    def configuration_constraints_order_add(self, order):
         """Order cool_primitive before fencing-sbd using the Start action."""
-        print(f"TEST: test_add_order: Adding order [{order}]")
+        print(f"TEST: configuration_constraints_order_add: Adding order [{order}]")
         self.driver.get(f'https://{self.addr}:{self.port}/cib/live/orders/new')
         for name, value in [('order[id]', order), ('order[score]', 'Mandatory')]:
             elem = self.find_element(By.NAME, name)
@@ -1049,12 +1049,12 @@ class HawkTestDriver:
         print(f"ERROR: Could not create order [{order}]")
         return False
 
-    def test_remove_order(self, order):
+    def configuration_edit_constraints_order_delete(self, order):
         """Remove a order from the Edit Configuration Constraints tab."""
-        print(f"TEST: test_remove_order: Remove Order: {order}")
+        print(f"TEST: configuration_edit_constraints_order_delete: Remove Order: {order}")
         return self.remove_rsc(order, Xpath.HREF_CONSTRAINTS)
 
-    def test_remove_primitive(self, primitive):
+    def configuration_edit_resources_primitive_delete(self, primitive):
         '''
         Remove primitive resources
         Args:
@@ -1062,10 +1062,10 @@ class HawkTestDriver:
         Returns:
             boolean: True for successful and False for failure
         '''
-        print(f"TEST: test_remove_primitive: Remove Primitive: {primitive}")
+        print(f"TEST: configuration_edit_resources_primitive_delete: Remove Primitive: {primitive}")
         return self.remove_rsc(primitive)
 
-    def test_remove_clone(self, clone):
+    def configuration_edit_resources_clone_delete(self, clone):
         '''
         Remove clone resources
         Args:
@@ -1073,10 +1073,10 @@ class HawkTestDriver:
         Returns:
             boolean: True for successful and False for failure
         '''
-        print(f"TEST: test_remove_clone: Remove Clone: {clone}")
+        print(f"TEST: configuration_edit_resources_clone_delete: Remove Clone: {clone}")
         return self.remove_rsc(clone)
 
-    def test_remove_group(self, group):
+    def configuration_edit_resources_group_delete(self, group):
         '''
         Remove group resources
         Args:
@@ -1084,10 +1084,10 @@ class HawkTestDriver:
         Returns:
             boolean: True for successful and False for failure
         '''
-        print(f"TEST: test_remove_group: Remove Group: {group}")
+        print(f"TEST: configuration_edit_resources_group_delete: Remove Group: {group}")
         return self.remove_rsc(group)
 
-    def test_add_clone(self, clone):
+    def configuration_resources_clone_add(self, clone):
         '''
         Add clone resources
         Args:
@@ -1095,7 +1095,7 @@ class HawkTestDriver:
         Returns:
             boolean: True for successful and False for failure
         '''
-        print(f"TEST: test_add_clone: Adding clone [{clone}]")
+        print(f"TEST: configuration_resources_clone_add: Adding clone [{clone}]")
         self.click_if_major_version("15", 'configuration')
         self.click_on('Resource')
         self.check_and_click_by_xpath("Click on Add Resource", [Xpath.RESOURCES_TYPES])
@@ -1154,7 +1154,7 @@ class HawkTestDriver:
         print(f"ERROR: Could not create clone [{clone}]")
         return False
 
-    def test_add_group(self, group):
+    def configuration_resources_group_add(self, group):
         '''
         Add group resources
         Args:
@@ -1162,7 +1162,7 @@ class HawkTestDriver:
         Returns:
             boolean: True for successful and False for failure
         '''
-        print(f"TEST: test_add_group: Adding group [{group}]")
+        print(f"TEST: configuration_resources_group_add: Adding group [{group}]")
         self.click_if_major_version("15", 'configuration')
         self.click_on('Resource')
         self.check_and_click_by_xpath("Click on Add Resource", [Xpath.RESOURCES_TYPES])
@@ -1181,7 +1181,7 @@ class HawkTestDriver:
         print(f"ERROR: Could not create group [{group}]")
         return False
 
-    def test_check_cluster_configuration(self, ssh):
+    def configuration_cluster_options_check(self, ssh):
         '''
         The test does two things.
         First, it checks that the available resources are correct.
@@ -1192,7 +1192,7 @@ class HawkTestDriver:
         Returns:
             boolean: True for successful and False for failure
         '''
-        print(f"TEST: test_check_cluster_configuration: Check crm options")
+        print(f"TEST: configuration_cluster_options_check: Check crm options")
         self.click_if_major_version("15", 'configuration')
         self.check_and_click_by_xpath("Click on Cluster Configuration", [Xpath.HREF_CRM_CONFIG_EDIT])
 
@@ -1296,13 +1296,109 @@ class HawkTestDriver:
         return self.test_status
 
 
-    def test_click_around_edit_conf(self):
+    def configuration_edit_node_attribute_add(self, ssh):
+        """Edit the current node through Edit Configuration and add foo=bar."""
+        print("TEST: configuration_edit_node_attribute_add: Add foo=bar to the current node")
+        node = ssh.get_cluster_conf_ssh_output('crm_node --name')
+        if not node:
+            print("ERROR: Couldn't determine the current node name")
+            return False
+        self.check_edit_conf()
+        self.check_and_click_by_xpath("Click on Nodes", [Xpath.HREF_NODES])
+        self.check_and_click_by_xpath("Cannot edit the current node", [
+            f'//tr[td[normalize-space(.)="{node.strip()}"]]//a[contains(@href, "/nodes/") and contains(@href, "/edit")]'
+        ])
+        if not self.test_status:
+            return False
+        host = self.find_element(By.ID, 'kvgroup-node_attributes')
+        if not host:
+            print("ERROR: Couldn't find the node attributes control")
+            return False
+        loaded = self.driver.execute_async_script(
+            "const done = arguments[arguments.length - 1];"
+            "arguments[0].loaded.then(done);", host)
+        if not loaded:
+            print("ERROR: Couldn't load the node attributes")
+            return False
+        name = host.shadow_root.find_element(
+            By.CSS_SELECTOR, 'input[aria-label="Instance attribute name"]')
+        name.clear()
+        name.send_keys('foo')
+        host.shadow_root.find_element(By.CSS_SELECTOR, 'button[title="Add Attribute"]').click()
+        value = host.shadow_root.find_element(By.CSS_SELECTOR, 'input[aria-label="foo"]')
+        value.clear()
+        value.send_keys('bar')
+        self.check_and_click_by_xpath("Cannot apply the node attributes", [Xpath.RSC_OK_SUBMIT])
+        if not self.test_status or not self.verify_success():
+            print("ERROR: Couldn't update the node attributes")
+            return False
+        self.driver.refresh()
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                lambda driver: driver.find_element(By.ID, 'kvgroup-node_attributes')
+                .shadow_root.find_element(By.CSS_SELECTOR, 'input[aria-label="foo"]')
+                .get_attribute('value') == 'bar')
+        except TimeoutException:
+            print("ERROR: The node attribute foo=bar was not saved")
+            return False
+        print("INFO: Successfully saved node attribute foo=bar")
+        return True
+
+    def configuration_edit_node_attribute_delete(self, ssh):
+        """Remove the foo attribute added by configuration_edit_node_attribute_add."""
+        print("TEST: configuration_edit_node_attribute_delete: Remove foo from the current node")
+        node = ssh.get_cluster_conf_ssh_output('crm_node --name')
+        if not node:
+            print("ERROR: Couldn't determine the current node name")
+            return False
+        self.check_edit_conf()
+        self.check_and_click_by_xpath("Click on Nodes", [Xpath.HREF_NODES])
+        self.check_and_click_by_xpath("Cannot edit the current node", [
+            f'//tr[td[normalize-space(.)="{node.strip()}"]]//a[contains(@href, "/nodes/") and contains(@href, "/edit")]'
+        ])
+        if not self.test_status:
+            return False
+        host = self.find_element(By.ID, 'kvgroup-node_attributes')
+        if not host:
+            print("ERROR: Couldn't find the node attributes control")
+            return False
+        loaded = self.driver.execute_async_script(
+            "const done = arguments[arguments.length - 1];"
+            "arguments[0].loaded.then(done);", host)
+        if not loaded:
+            print("ERROR: Couldn't load the node attributes")
+            return False
+        value = host.shadow_root.find_element(By.CSS_SELECTOR, 'input[aria-label="foo"]')
+        row = value.find_element(By.XPATH, './ancestor::div[contains(@class, "kvsection-row")]')
+        row.find_element(By.CSS_SELECTOR, 'button[title="Remove Attribute"]').click()
+        self.check_and_click_by_xpath("Cannot apply the node attributes", [Xpath.RSC_OK_SUBMIT])
+        if not self.test_status or not self.verify_success():
+            print("ERROR: Couldn't remove the node attribute")
+            return False
+        self.driver.refresh()
+        host = self.find_element(By.ID, 'kvgroup-node_attributes')
+        if not host:
+            print("ERROR: Couldn't find the node attributes control after reloading")
+            return False
+        loaded = self.driver.execute_async_script(
+            "const done = arguments[arguments.length - 1];"
+            "arguments[0].loaded.then(done);", host)
+        if not loaded:
+            print("ERROR: Couldn't reload the node attributes")
+            return False
+        if host.shadow_root.find_elements(By.CSS_SELECTOR, 'input[aria-label="foo"]'):
+            print("ERROR: The node attribute foo was not removed")
+            return False
+        print("INFO: Successfully removed node attribute foo")
+        return True
+
+    def configuration_edit_tabs_open(self):
         '''
         Click around edit conf
         Returns:
             boolean: True for successful and False for failure
         '''
-        print("TEST: test_click_around_edit_conf")
+        print("TEST: configuration_edit_tabs_open")
         print("TEST: Will click on Constraints, Nodes, Tags, Alerts and Fencing")
         self.check_edit_conf()
 
@@ -1314,9 +1410,9 @@ class HawkTestDriver:
         self.check_and_click_by_xpath("while checking around edit configuration", click_list)
         return self.test_status
 
-    def test_basic_wizard_verify_health_and_configuration(self):
+    def configuration_wizards_basic_health(self):
         """Run the Health wizard and check its final success notification."""
-        print("TEST: test_basic_wizard_verify_health_and_configuration: Run Health wizard")
+        print("TEST: configuration_wizards_basic_health: Run Health wizard")
         self.click_if_major_version("15", 'configuration')
         if not self.click_on('Wizards'):
             return False
@@ -1344,9 +1440,9 @@ class HawkTestDriver:
         print("INFO: Health wizard completed successfully")
         return True
 
-    def test_basic_wizard_email(self):
+    def configuration_wizards_basic_email(self):
         """Run the E-Mail wizard and check its final success notification."""
-        print("TEST: test_basic_wizard_email: Run E-Mail wizard")
+        print("TEST: configuration_wizards_basic_email: Run E-Mail wizard")
         self.click_if_major_version("15", 'configuration')
         if not self.click_on('Wizards'):
             return False
@@ -1377,17 +1473,17 @@ class HawkTestDriver:
         print("INFO: E-Mail wizard completed successfully")
         return True
 
-    def test_remove_email(self):
+    def configuration_wizards_basic_email_cleanup(self):
         """Remove the clone and primitive created by the E-Mail wizard."""
-        print("TEST: test_remove_email: Remove E-Mail wizard resources")
+        print("TEST: configuration_wizards_basic_email_cleanup: Remove E-Mail wizard resources")
         if not self.remove_rsc('c-email1'):
             return False
         self.driver.refresh()
         return self.remove_rsc('email1')
 
-    def test_db_wizard_mysql(self):
+    def configuration_wizards_db_mysql(self):
         """Run the MySQL/MariaDB Database wizard and check its final success notification."""
-        print("TEST: test_db_wizard_mysql: Run MySQL/MariaDB Database wizard")
+        print("TEST: configuration_wizards_db_mysql: Run MySQL/MariaDB Database wizard")
         self.click_if_major_version("15", 'configuration')
         if not self.click_on('Wizards'):
             return False
@@ -1422,14 +1518,14 @@ class HawkTestDriver:
         print("INFO: MySQL/MariaDB Database wizard completed successfully")
         return True
 
-    def test_remove_mysql(self):
+    def configuration_wizards_db_mysql_cleanup(self):
         """Remove the primitive created by the MySQL wizard."""
-        print("TEST: test_remove_mysql: Remove MySQL wizard resource")
+        print("TEST: configuration_wizards_db_mysql_cleanup: Remove MySQL wizard resource")
         return self.remove_rsc('mysql1')
 
-    def test_db_wizard_imddb2(self):
+    def configuration_wizards_db_db2(self):
         """Configure IBM DB2 using the default resource names and settings."""
-        print("TEST: test_db_wizard_imddb2: Run IBM DB2 Database wizard")
+        print("TEST: configuration_wizards_db_db2: Run IBM DB2 Database wizard")
         self.click_if_major_version("15", 'configuration')
         if not self.click_on('Wizards'):
             return False
@@ -1468,9 +1564,9 @@ class HawkTestDriver:
         print("INFO: IBM DB2 wizard completed successfully")
         return True
 
-    def test_remove_imddb2(self):
+    def configuration_wizards_db_db2_cleanup(self):
         """Remove the group and three primitives created by the DB2 wizard."""
-        print("TEST: test_remove_imddb2: Remove IBM DB2 wizard resources")
+        print("TEST: configuration_wizards_db_db2_cleanup: Remove IBM DB2 wizard resources")
         if not self.remove_rsc('g-db2-database'):
             return False
         self.driver.refresh()
@@ -1482,9 +1578,9 @@ class HawkTestDriver:
         self.driver.refresh()
         return self.remove_rsc('db2-database')
 
-    def test_db_wizard_oracle(self):
+    def configuration_wizards_db_oracle(self):
         """Run the Oracle Database wizard and check its final success notification."""
-        print("TEST: test_db_wizard_oracle: Run Oracle Database wizard")
+        print("TEST: configuration_wizards_db_oracle: Run Oracle Database wizard")
         self.click_if_major_version("15", 'configuration')
         if not self.click_on('Wizards'):
             return False
@@ -1512,17 +1608,17 @@ class HawkTestDriver:
         print("INFO: Oracle Database wizard completed successfully")
         return True
 
-    def test_remove_oracle(self):
+    def configuration_wizards_db_oracle_cleanup(self):
         """Remove the Oracle listener, database and their related constraints."""
-        print("TEST: test_remove_oracle: Remove Oracle wizard resources")
+        print("TEST: configuration_wizards_db_oracle_cleanup: Remove Oracle wizard resources")
         if not self.remove_rsc('lsn-oracle'):
             return False
         self.driver.refresh()
         return self.remove_rsc('oracle')
 
-    def test_fencing_wizard_libvirt(self, ssh):
+    def configuration_wizards_fencing_libvirt(self, ssh):
         """Run the Fencing for libvirt (fence_virsh) wizard and check its final success notification."""
-        print("TEST: test_fencing_wizard_libvirt: Run Fencing for libvirt (fence_virsh) wizard")
+        print("TEST: configuration_wizards_fencing_libvirt: Run Fencing for libvirt (fence_virsh) wizard")
         node = ssh.get_cluster_conf_ssh_output('crm_node --name')
         if not node:
             print("ERROR: Couldn't determine the tested server's cluster node name")
@@ -1559,18 +1655,18 @@ class HawkTestDriver:
         print("INFO: Fencing for libvirt (fence_virsh) wizard completed successfully")
         return True
 
-    def test_remove_libvirt(self, ssh):
+    def configuration_wizards_fencing_libvirt_cleanup(self, ssh):
         """Remove the libvirt fencing resource and its related location constraint."""
-        print("TEST: test_remove_libvirt: Remove libvirt wizard resource")
+        print("TEST: configuration_wizards_fencing_libvirt_cleanup: Remove libvirt wizard resource")
         node = ssh.get_cluster_conf_ssh_output('crm_node --name')
         if not node:
             print("ERROR: Couldn't determine the tested server's cluster node name")
             return False
         return self.remove_rsc(f'stonith-libvirt-{node.strip()}')
 
-    def test_fencing_wizard_sbd(self):
+    def configuration_wizards_fencing_sbd(self):
         """Run the SBD, Shared storage based fencing wizard and check its final success notification."""
-        print("TEST: test_fencing_wizard_sbd: Run SBD, Shared storage based fencing wizard")
+        print("TEST: configuration_wizards_fencing_sbd: Run SBD, Shared storage based fencing wizard")
         self.click_if_major_version("15", 'configuration')
         if not self.click_on('Wizards'):
             return False
@@ -1602,14 +1698,14 @@ class HawkTestDriver:
         print("INFO: SBD, Shared storage based fencing wizard completed successfully")
         return True
 
-    def test_remove_sbd(self):
+    def configuration_wizards_fencing_sbd_cleanup(self):
         """Remove the resource created by the SBD wizard."""
-        print("TEST: test_remove_sbd: Remove SBD wizard resource")
+        print("TEST: configuration_wizards_fencing_sbd_cleanup: Remove SBD wizard resource")
         return self.remove_rsc('sbd-fencing', fast=False)
 
-    def test_fencing_wizard_vcenter_rest(self, ssh):
+    def configuration_wizards_fencing_vcenter_rest(self, ssh):
         """Run the Fencing using vCenter REST API wizard and check its final success notification."""
-        print("TEST: test_fencing_wizard_vcenter_rest: Run Fencing using vCenter REST API wizard")
+        print("TEST: configuration_wizards_fencing_vcenter_rest: Run Fencing using vCenter REST API wizard")
         node = ssh.get_cluster_conf_ssh_output('crm_node --name')
         if not node:
             print("ERROR: Couldn't determine the tested server's cluster node name")
@@ -1654,9 +1750,9 @@ class HawkTestDriver:
         print("INFO: Fencing using vCenter REST API wizard completed successfully")
         return True
 
-    def test_remove_vcenter_rest(self, ssh):
+    def configuration_wizards_fencing_vcenter_rest_cleanup(self, ssh):
         """Remove the vCenter REST API fencing resource and its related location constraint."""
-        print("TEST: test_remove_vcenter_rest: Remove vCenter REST API wizard resource")
+        print("TEST: configuration_wizards_fencing_vcenter_rest_cleanup: Remove vCenter REST API wizard resource")
         node = ssh.get_cluster_conf_ssh_output('crm_node --name')
         if not node:
             print("ERROR: Couldn't determine the tested server's cluster node name")
@@ -1675,9 +1771,9 @@ class HawkTestDriver:
         print("INFO: Restored the original fencing setting")
         return removed
 
-    def test_filesystem_wizard_drbd(self):
+    def configuration_wizards_filesystem_drbd(self):
         """Run the DRBD Block Device wizard and check its final success notification."""
-        print("TEST: test_filesystem_wizard_drbd: Run DRBD Block Device wizard")
+        print("TEST: configuration_wizards_filesystem_drbd: Run DRBD Block Device wizard")
         self.click_if_major_version("15", 'configuration')
         if not self.click_on('Wizards'):
             return False
@@ -1708,17 +1804,17 @@ class HawkTestDriver:
         print("INFO: DRBD Block Device wizard completed successfully")
         return True
 
-    def test_remove_drbd(self):
+    def configuration_wizards_filesystem_drbd_cleanup(self):
         """Remove the promotable clone and primitive created by the DRBD wizard."""
-        print("TEST: test_remove_drbd: Remove DRBD wizard resources")
+        print("TEST: configuration_wizards_filesystem_drbd_cleanup: Remove DRBD wizard resources")
         if not self.remove_rsc('promotable-drbd-data'):
             return False
         self.driver.refresh()
         return self.remove_rsc('drbd-data')
 
-    def test_filesystem_wizard_mount_point(self):
+    def configuration_wizards_filesystem_mount_point(self):
         """Run the File System (mount point) wizard and check its final success notification."""
-        print("TEST: test_filesystem_wizard_mount_point: Run File System (mount point) wizard")
+        print("TEST: configuration_wizards_filesystem_mount_point: Run File System (mount point) wizard")
         self.click_if_major_version("15", 'configuration')
         if not self.click_on('Wizards'):
             return False
@@ -1751,14 +1847,14 @@ class HawkTestDriver:
         print("INFO: File System (mount point) wizard completed successfully")
         return True
 
-    def test_remove_filesystem(self):
+    def configuration_wizards_filesystem_mount_point_cleanup(self):
         """Remove the resource created by the File System mount-point wizard."""
-        print("TEST: test_remove_filesystem: Remove filesystem wizard resource")
+        print("TEST: configuration_wizards_filesystem_mount_point_cleanup: Remove filesystem wizard resource")
         return self.remove_rsc('filesystem1')
 
-    def test_filesystem_wizard_gfs2(self):
+    def configuration_wizards_filesystem_gfs2(self):
         """Run the GFS2 File System (Cloned) wizard and check its final success notification."""
-        print("TEST: test_filesystem_wizard_gfs2: Run GFS2 File System (Cloned) wizard")
+        print("TEST: configuration_wizards_filesystem_gfs2: Run GFS2 File System (Cloned) wizard")
         self.click_if_major_version("15", 'configuration')
         if not self.click_on('Wizards'):
             return False
@@ -1790,9 +1886,9 @@ class HawkTestDriver:
         print("INFO: GFS2 File System (Cloned) wizard completed successfully")
         return True
 
-    def test_remove_gfs2(self):
+    def configuration_wizards_filesystem_gfs2_cleanup(self):
         """Remove the cloned group and resources created by the GFS2 wizard."""
-        print("TEST: test_remove_gfs2: Remove GFS2 wizard resources")
+        print("TEST: configuration_wizards_filesystem_gfs2_cleanup: Remove GFS2 wizard resources")
         if not self.remove_rsc('c-dlm'):
             return False
         self.driver.refresh()
@@ -1804,9 +1900,9 @@ class HawkTestDriver:
         self.driver.refresh()
         return self.remove_rsc('dlm')
 
-    def test_filesystem_wizard_lvm_drbd(self):
+    def configuration_wizards_filesystem_lvm_drbd(self):
         """Run the LVM Group on DRBD wizard and check its final success notification."""
-        print("TEST: test_filesystem_wizard_lvm_drbd: Run LVM Group on DRBD wizard")
+        print("TEST: configuration_wizards_filesystem_lvm_drbd: Run LVM Group on DRBD wizard")
         self.click_if_major_version("15", 'configuration')
         if not self.click_on('Wizards'):
             return False
@@ -1848,9 +1944,9 @@ class HawkTestDriver:
         print("INFO: LVM Group on DRBD wizard completed successfully")
         return True
 
-    def test_remove_lvm_drbd(self):
+    def configuration_wizards_filesystem_lvm_drbd_cleanup(self):
         """Remove the group, promotable clone and primitives from the LVM DRBD wizard."""
-        print("TEST: test_remove_lvm_drbd: Remove LVM Group on DRBD wizard resources")
+        print("TEST: configuration_wizards_filesystem_lvm_drbd_cleanup: Remove LVM Group on DRBD wizard resources")
         if not self.remove_rsc('g-lvm'):
             return False
         self.driver.refresh()
@@ -1862,9 +1958,9 @@ class HawkTestDriver:
         self.driver.refresh()
         return self.remove_rsc('drbd-data')
 
-    def test_filesystem_wizard_raid_lvm(self):
+    def configuration_wizards_filesystem_raid_lvm(self):
         """Run the RAID Hosting LVM wizard and check its final success notification."""
-        print("TEST: test_filesystem_wizard_raid_lvm: Run RAID Hosting LVM wizard")
+        print("TEST: configuration_wizards_filesystem_raid_lvm: Run RAID Hosting LVM wizard")
         self.click_if_major_version("15", 'configuration')
         if not self.click_on('Wizards'):
             return False
@@ -1902,9 +1998,9 @@ class HawkTestDriver:
         print("INFO: RAID Hosting LVM wizard completed successfully")
         return True
 
-    def test_remove_raid_lvm(self):
+    def configuration_wizards_filesystem_raid_lvm_cleanup(self):
         """Remove the group and primitives created by the RAID Hosting LVM wizard."""
-        print("TEST: test_remove_raid_lvm: Remove RAID Hosting LVM wizard resources")
+        print("TEST: configuration_wizards_filesystem_raid_lvm_cleanup: Remove RAID Hosting LVM wizard resources")
         if not self.remove_rsc('g-raid'):
             return False
         self.driver.refresh()
@@ -1913,9 +2009,9 @@ class HawkTestDriver:
         self.driver.refresh()
         return self.remove_rsc('lvm')
 
-    def test_nfs_wizard_exportfs(self):
+    def configuration_wizards_nfs_exportfs(self):
         """Run the NFS Exported File System wizard and check its final success notification."""
-        print("TEST: test_nfs_wizard_exportfs: Run NFS Exported File System wizard")
+        print("TEST: configuration_wizards_nfs_exportfs: Run NFS Exported File System wizard")
         self.click_if_major_version("15", 'configuration')
         if not self.click_on('Wizards'):
             return False
@@ -1946,14 +2042,14 @@ class HawkTestDriver:
         print("INFO: NFS Exported File System wizard completed successfully")
         return True
 
-    def test_remove_exportfs(self):
+    def configuration_wizards_nfs_exportfs_cleanup(self):
         """Remove the resource created by the NFS Exported File System wizard."""
-        print("TEST: test_remove_exportfs: Remove NFS export wizard resource")
+        print("TEST: configuration_wizards_nfs_exportfs_cleanup: Remove NFS export wizard resource")
         return self.remove_rsc('exportfs')
 
-    def test_nfs_wizard_server(self):
+    def configuration_wizards_nfs_server(self):
         """Run the NFS Server wizard and check its final success notification."""
-        print("TEST: test_nfs_wizard_server: Run NFS Server wizard")
+        print("TEST: configuration_wizards_nfs_server: Run NFS Server wizard")
         self.click_if_major_version("15", 'configuration')
         if not self.click_on('Wizards'):
             return False
@@ -1995,17 +2091,17 @@ class HawkTestDriver:
         print("INFO: NFS Server wizard completed successfully")
         return True
 
-    def test_remove_nfs_server(self):
+    def configuration_wizards_nfs_server_cleanup(self):
         """Remove the NFS group and export, retaining the base filesystem fixture."""
-        print("TEST: test_remove_nfs_server: Remove NFS Server wizard resources")
+        print("TEST: configuration_wizards_nfs_server_cleanup: Remove NFS Server wizard resources")
         if not self.remove_rsc('g-nfs'):
             return False
         self.driver.refresh()
         return self.remove_rsc('exportfs')
 
-    def test_nfs_wizard_server_lvm_drbd(self):
+    def configuration_wizards_nfs_server_lvm_drbd(self):
         """Run the NFS Server on LVM and DRBD wizard and check its final success notification."""
-        print("TEST: test_nfs_wizard_server_lvm_drbd: Run NFS Server on LVM and DRBD wizard")
+        print("TEST: configuration_wizards_nfs_server_lvm_drbd: Run NFS Server on LVM and DRBD wizard")
         self.click_if_major_version("15", 'configuration')
         if not self.click_on('Wizards'):
             return False
@@ -2058,9 +2154,9 @@ class HawkTestDriver:
         print("INFO: NFS Server on LVM and DRBD wizard completed successfully")
         return True
 
-    def test_remove_nfs_server_lvm_drbd(self):
+    def configuration_wizards_nfs_server_lvm_drbd_cleanup(self):
         """Remove the groups, clones and primitives from the combined NFS wizard."""
-        print("TEST: test_remove_nfs_server_lvm_drbd: Remove NFS Server on LVM and DRBD resources")
+        print("TEST: configuration_wizards_nfs_server_lvm_drbd_cleanup: Remove NFS Server on LVM and DRBD resources")
         if not self.remove_rsc('g-nfs'):
             return False
         self.driver.refresh()
@@ -2078,9 +2174,9 @@ class HawkTestDriver:
         self.driver.refresh()
         return self.remove_rsc('nfsserver')
 
-    def test_sap_wizard_ascs(self):
+    def configuration_wizards_sap_ascs(self):
         """Run the SAP ASCS Instance wizard and check its final success notification."""
-        print("TEST: test_sap_wizard_ascs: Run SAP ASCS Instance wizard")
+        print("TEST: configuration_wizards_sap_ascs: Run SAP ASCS Instance wizard")
         self.click_if_major_version("15", 'configuration')
         if not self.click_on('Wizards'):
             return False
@@ -2122,9 +2218,9 @@ class HawkTestDriver:
         print("INFO: SAP ASCS Instance wizard completed successfully")
         return True
 
-    def test_remove_sap_ascs(self):
+    def configuration_wizards_sap_ascs_cleanup(self):
         """Remove the group and three primitives created by the SAP ASCS wizard."""
-        print("TEST: test_remove_sap_ascs: Remove SAP ASCS wizard resources")
+        print("TEST: configuration_wizards_sap_ascs_cleanup: Remove SAP ASCS wizard resources")
         if not self.remove_rsc('grp_sap_NA0_sapna0as'):
             return False
         self.driver.refresh()
@@ -2136,9 +2232,9 @@ class HawkTestDriver:
         self.driver.refresh()
         return self.remove_rsc('rsc_ip_NA0_sapna0as')
 
-    def test_sap_wizard_central_instance(self):
+    def configuration_wizards_sap_central_instance(self):
         """Run the SAP Central Instance wizard and check its final success notification."""
-        print("TEST: test_sap_wizard_central_instance: Run SAP Central Instance wizard")
+        print("TEST: configuration_wizards_sap_central_instance: Run SAP Central Instance wizard")
         self.click_if_major_version("15", 'configuration')
         if not self.click_on('Wizards'):
             return False
@@ -2180,9 +2276,9 @@ class HawkTestDriver:
         print("INFO: SAP Central Instance wizard completed successfully")
         return True
 
-    def test_remove_sap_central_instance(self):
+    def configuration_wizards_sap_central_instance_cleanup(self):
         """Remove the group and three primitives created by the SAP Central wizard."""
-        print("TEST: test_remove_sap_central_instance: Remove SAP Central wizard resources")
+        print("TEST: configuration_wizards_sap_central_instance_cleanup: Remove SAP Central wizard resources")
         if not self.remove_rsc('grp_sap_NA0_sapna0ci'):
             return False
         self.driver.refresh()
@@ -2194,9 +2290,9 @@ class HawkTestDriver:
         self.driver.refresh()
         return self.remove_rsc('rsc_ip_NA0_sapna0ci')
 
-    def test_sap_wizard_database_instance(self):
+    def configuration_wizards_sap_database_instance(self):
         """Run the SAP Database Instance wizard and check its final success notification."""
-        print("TEST: test_sap_wizard_database_instance: Run SAP Database Instance wizard")
+        print("TEST: configuration_wizards_sap_database_instance: Run SAP Database Instance wizard")
         self.click_if_major_version("15", 'configuration')
         if not self.click_on('Wizards'):
             return False
@@ -2238,9 +2334,9 @@ class HawkTestDriver:
         print("INFO: SAP Database Instance wizard completed successfully")
         return True
 
-    def test_remove_sap_database_instance(self):
+    def configuration_wizards_sap_database_instance_cleanup(self):
         """Remove the group and three primitives created by the SAP Database wizard."""
-        print("TEST: test_remove_sap_database_instance: Remove SAP Database wizard resources")
+        print("TEST: configuration_wizards_sap_database_instance_cleanup: Remove SAP Database wizard resources")
         if not self.remove_rsc('rsc_sabdb_NA0'):
             return False
         self.driver.refresh()
@@ -2252,9 +2348,9 @@ class HawkTestDriver:
         self.driver.refresh()
         return self.remove_rsc('rsc_ip_NA0_sapna0db')
 
-    def test_sap_wizard_simple_stack(self):
+    def configuration_wizards_sap_simple_stack(self):
         """Run the SAP SimpleStack Instance wizard and check its final success notification."""
-        print("TEST: test_sap_wizard_simple_stack: Run SAP SimpleStack Instance wizard")
+        print("TEST: configuration_wizards_sap_simple_stack: Run SAP SimpleStack Instance wizard")
         self.click_if_major_version("15", 'configuration')
         if not self.click_on('Wizards'):
             return False
@@ -2333,9 +2429,9 @@ class HawkTestDriver:
         print("INFO: SAP SimpleStack Instance wizard completed successfully")
         return True
 
-    def test_remove_sap_simple_stack(self):
+    def configuration_wizards_sap_simple_stack_cleanup(self):
         """Remove the primitives and group created by the SAP SimpleStack wizard."""
-        print("TEST: test_remove_sap_simple_stack: Remove SAP SimpleStack wizard resources")
+        print("TEST: configuration_wizards_sap_simple_stack_cleanup: Remove SAP SimpleStack wizard resources")
         if not self.remove_rsc('rsc_sapinst_NA0_ASCS00_sapna0as'):
             return False
         self.driver.refresh()
@@ -2371,9 +2467,9 @@ class HawkTestDriver:
         self.driver.refresh()
         return self.remove_rsc('rsc_fs_NA0_sapna0db')
 
-    def test_sap_wizard_simple_stack_plus(self):
+    def configuration_wizards_sap_simple_stack_plus(self):
         """Run the SAP SimpleStack+ Instance wizard and check its final success notification."""
-        print("TEST: test_sap_wizard_simple_stack_plus: Run SAP SimpleStack+ Instance wizard")
+        print("TEST: configuration_wizards_sap_simple_stack_plus: Run SAP SimpleStack+ Instance wizard")
         self.click_if_major_version("15", 'configuration')
         if not self.click_on('Wizards'):
             return False
@@ -2464,9 +2560,9 @@ class HawkTestDriver:
         print("INFO: SAP SimpleStack+ Instance wizard completed successfully")
         return True
 
-    def test_remove_sap_simple_stack_plus(self):
+    def configuration_wizards_sap_simple_stack_plus_cleanup(self):
         """Remove the primitives and group created by the SAP SimpleStack+ wizard."""
-        print("TEST: test_remove_sap_simple_stack_plus: Remove SAP SimpleStack+ wizard resources")
+        print("TEST: configuration_wizards_sap_simple_stack_plus_cleanup: Remove SAP SimpleStack+ wizard resources")
         if not self.remove_rsc('rsc_sapinst_NA0_ASCS00_sapna0as'):
             return False
         self.driver.refresh()
@@ -2505,9 +2601,9 @@ class HawkTestDriver:
         self.driver.refresh()
         return self.remove_rsc('rsc_fs_NA0_sapna0db')
 
-    def test_server_wizard_apache(self):
+    def configuration_wizards_server_apache(self):
         """Run the Apache Webserver wizard and check its final success notification."""
-        print("TEST: test_server_wizard_apache: Run Apache Webserver wizard")
+        print("TEST: configuration_wizards_server_apache: Run Apache Webserver wizard")
         self.click_if_major_version("15", 'configuration')
         if not self.click_on('Wizards'):
             return False
@@ -2549,9 +2645,9 @@ class HawkTestDriver:
         print("INFO: Apache Webserver wizard completed successfully")
         return True
 
-    def test_remove_apache(self):
+    def configuration_wizards_server_apache_cleanup(self):
         """Remove the resources created by the Apache Webserver wizard."""
-        print("TEST: test_remove_apache: Remove Apache Webserver wizard resources")
+        print("TEST: configuration_wizards_server_apache_cleanup: Remove Apache Webserver wizard resources")
         if not self.remove_rsc('g-apache1'):
             return False
         self.driver.refresh()
@@ -2560,9 +2656,9 @@ class HawkTestDriver:
         self.driver.refresh()
         return self.remove_rsc('apache1-vip')
 
-    def test_server_wizard_haproxy(self):
+    def configuration_wizards_server_haproxy(self):
         """Run the HAProxy wizard and check its final success notification."""
-        print("TEST: test_server_wizard_haproxy: Run HAProxy wizard")
+        print("TEST: configuration_wizards_server_haproxy: Run HAProxy wizard")
         self.click_if_major_version("15", 'configuration')
         if not self.click_on('Wizards'):
             return False
@@ -2591,14 +2687,14 @@ class HawkTestDriver:
         print("INFO: HAProxy wizard completed successfully")
         return True
 
-    def test_remove_haproxy(self):
+    def configuration_wizards_server_haproxy_cleanup(self):
         """Remove the primitive created by the HAProxy wizard."""
-        print("TEST: test_remove_haproxy: Remove HAProxy wizard resource")
+        print("TEST: configuration_wizards_server_haproxy_cleanup: Remove HAProxy wizard resource")
         return self.remove_rsc('haproxy1')
 
-    def test_server_wizard_nginx(self):
+    def configuration_wizards_server_nginx(self):
         """Run the Nginx Webserver wizard and check its final success notification."""
-        print("TEST: test_server_wizard_nginx: Run Nginx Webserver wizard")
+        print("TEST: configuration_wizards_server_nginx: Run Nginx Webserver wizard")
         self.click_if_major_version("15", 'configuration')
         if not self.click_on('Wizards'):
             return False
@@ -2640,9 +2736,9 @@ class HawkTestDriver:
         print("INFO: Nginx Webserver wizard completed successfully")
         return True
 
-    def test_remove_nginx(self):
+    def configuration_wizards_server_nginx_cleanup(self):
         """Remove the resources created by the Nginx Webserver wizard."""
-        print("TEST: test_remove_nginx: Remove Nginx Webserver wizard resources")
+        print("TEST: configuration_wizards_server_nginx_cleanup: Remove Nginx Webserver wizard resources")
         if not self.remove_rsc('g-nginx1'):
             return False
         self.driver.refresh()
@@ -2651,9 +2747,9 @@ class HawkTestDriver:
         self.driver.refresh()
         return self.remove_rsc('nginx1-vip')
 
-    def test_system_wizard_cryptctl(self):
+    def configuration_wizards_system_cryptctl(self):
         """Run the A utility for setting up LUKS-based disk encryption wizard and check its final success notification."""
-        print("TEST: test_system_wizard_cryptctl: Run A utility for setting up LUKS-based disk encryption wizard")
+        print("TEST: configuration_wizards_system_cryptctl: Run A utility for setting up LUKS-based disk encryption wizard")
         self.click_if_major_version("15", 'configuration')
         if not self.click_on('Wizards'):
             return False
@@ -2698,9 +2794,9 @@ class HawkTestDriver:
         print("INFO: cryptctl wizard completed successfully")
         return True
 
-    def test_remove_cryptctl(self):
+    def configuration_wizards_system_cryptctl_cleanup(self):
         """Remove the resources created by the cryptctl wizard."""
-        print("TEST: test_remove_cryptctl: Remove cryptctl wizard resources")
+        print("TEST: configuration_wizards_system_cryptctl_cleanup: Remove cryptctl wizard resources")
         if not self.remove_rsc('group-cryptctl'):
             return False
         self.driver.refresh()
@@ -2712,7 +2808,7 @@ class HawkTestDriver:
         self.driver.refresh()
         return self.remove_rsc('cryptctl-vip')
 
-    def test_basic_wizard_virtual_ip(self, virtual_ip):
+    def configuration_wizards_basic_virtual_ip(self, virtual_ip):
         '''
         Add virtual IP from the Wizard
         Args:
@@ -2720,7 +2816,7 @@ class HawkTestDriver:
         Returns:
             boolean: True for successful and False for failure
         '''
-        print("TEST: test_basic_wizard_virtual_ip: Add virtual IP from the Wizard")
+        print("TEST: configuration_wizards_basic_virtual_ip: Add virtual IP from the Wizard")
         self.click_if_major_version("15", 'configuration')
         broadcast = str(ipaddress.IPv4Network(virtual_ip, False).broadcast_address)
         virtual_ip, netmask = virtual_ip.split('/')
@@ -2761,22 +2857,22 @@ class HawkTestDriver:
         self.addr = old_addr
         return True
 
-    def test_remove_virtual_ip(self):
+    def configuration_wizards_basic_virtual_ip_cleanup(self):
         '''
         Remove virtual IP
         Returns:
             boolean: True for successful and False for failure
         '''
-        print("TEST: test_remove_virtual_ip: Remove virtual IP")
+        print("TEST: configuration_wizards_basic_virtual_ip_cleanup: Remove virtual IP")
         return self.remove_rsc("vip")
 
-    def test_fencing(self):
+    def monitoring_status_node_fence(self):
         '''
         Fence first node
         Returns:
             boolean: True for successful and False for failure
         '''
-        print("TEST: test_fencing")
+        print("TEST: monitoring_status_node_fence")
         self.click_on('Nodes')
         self.check_and_click_by_xpath("Click on Nodes", [Xpath.OPERATIONS])
         self.click_on('Fence')
