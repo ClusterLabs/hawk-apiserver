@@ -87,55 +87,22 @@ def parse_args():
                         help='Generate hawk_test.results file')
     parser.add_argument('--xvfb', action='store_true',
                         help='Use Xvfb. Headless mode')
+    parser.add_argument('--all', action='store_true',
+                        help='Run all three test groups')
+    parser.add_argument('--monitoring', action='store_true',
+                        help='Run monitoring tests with their setup and cleanup')
+    parser.add_argument('--troubleshooting', action='store_true',
+                        help='Run troubleshooting tests')
+    parser.add_argument('--configuration', action='store_true',
+                        help='Run configuration tests')
     args = parser.parse_args()
     return args
 
 
-def main():
-    '''
-    Main test functions
-    '''
-    args = parse_args()
-
-    if args.xvfb:
-        global DISPLAY  # pylint: disable=global-statement
-        DISPLAY = Display()
-        DISPLAY.start()
-
-    # Initialize results set
-    results = ResultSet()
-    results.add_ssh_tests()
-
-    # Establish SSH connection to verify status
-    ssh = HawkTestSSH(args.host, args.secret)
-
-    # Get VERSION_ID from /etc/os-release
-    _, out, err = ssh.ssh.exec_command('cat /etc/os-release')
-    lines = out.read().decode('utf-8').splitlines()
-    osrel = {k: v[1:-1] for (k, v) in [line.split('=') for line in lines if '=' in line]}
-    if 'VERSION_ID' in osrel:
-        test_version = osrel['VERSION_ID']
-    else:
-        raise ValueError("Unkown OS version")
-    print(f"Test OS Version is {test_version}")
-
-    # Create driver instance
-    browser = HawkTestDriver(addr=args.host, port=args.port,
-                             browser=args.browser, headless=args.xvfb,
-                             version=test_version)
-
-    # Resources to create
+def run_monitoring(args, browser, results, ssh, test_version):
+    """Run monitoring tests together with their primitive setup and cleanup."""
     cluster = 'Anderes'
     primitive = 'cool_primitive'
-    clone = 'cool_clone'
-    group = 'cool_group'
-    tag = 'fencing-sbd-tag'
-    alert = 'dummy-alert'
-    location = 'fencing-sbd-location'
-    colocation = 'cool_colocation'
-    order = 'cool_order'
-
-    # Tests to perform
     browser.test('monitoring_status_fencing_maintenance_enable', results)
     ssh.verify_fencing_in_maintenance(results)
     browser.test('monitoring_status_fencing_maintenance_disable', results)
@@ -146,9 +113,6 @@ def main():
     browser.test('monitoring_status_node_maintenance_disable', results)
     browser.test('monitoring_dashboard_cluster_add', results, cluster)
     browser.test('monitoring_dashboard_cluster_delete', results, cluster)
-    browser.test('troubleshooting_history_open', results)
-    browser.test('troubleshooting_reports_generate', results)
-    browser.test('troubleshooting_command_log_open', results)
     browser.test('configuration_resources_primitive_add', results, primitive)
     ssh.verify_primitive(primitive, test_version, results)
     browser.test('monitoring_status_primitive_copy', results)
@@ -156,6 +120,25 @@ def main():
     browser.test('monitoring_status_primitive_delete', results)
     browser.test('configuration_edit_resources_primitive_delete', results, primitive)
     ssh.verify_primitive_removed(primitive, results)
+
+
+def run_troubleshooting(args, browser, results, ssh, test_version):
+    """Run history, reports and command log tests."""
+    browser.test('troubleshooting_history_open', results)
+    browser.test('troubleshooting_reports_generate', results)
+    browser.test('troubleshooting_command_log_open', results)
+
+
+def run_configuration(args, browser, results, ssh, test_version):
+    """Run configuration tests in dependency order."""
+    primitive = 'cool_primitive'
+    clone = 'cool_clone'
+    group = 'cool_group'
+    tag = 'fencing-sbd-tag'
+    alert = 'dummy-alert'
+    location = 'fencing-sbd-location'
+    colocation = 'cool_colocation'
+    order = 'cool_order'
     browser.test('configuration_resources_group_add', results, group)
     browser.test('configuration_edit_resources_group_delete', results, group)
     browser.test('configuration_resources_clone_add', results, clone)
@@ -239,6 +222,71 @@ def main():
         browser.test('monitoring_status_node_fence', results)
     else:
         results.set_test_status('monitoring_status_node_fence', 'skipped')
+
+
+
+def main():
+    '''
+    Main test functions
+    '''
+    args = parse_args()
+
+    if args.xvfb:
+        global DISPLAY  # pylint: disable=global-statement
+        DISPLAY = Display()
+        DISPLAY.start()
+
+    # Initialize results set
+    results = ResultSet()
+    results.add_ssh_tests()
+
+    # Establish SSH connection to verify status
+    ssh = HawkTestSSH(args.host, args.secret)
+
+    # Get VERSION_ID from /etc/os-release
+    _, out, err = ssh.ssh.exec_command('cat /etc/os-release')
+    lines = out.read().decode('utf-8').splitlines()
+    osrel = {k: v[1:-1] for (k, v) in [line.split('=') for line in lines if '=' in line]}
+    if 'VERSION_ID' in osrel:
+        test_version = osrel['VERSION_ID']
+    else:
+        raise ValueError("Unkown OS version")
+    print(f"Test OS Version is {test_version}")
+
+    # Create driver instance
+    browser = HawkTestDriver(addr=args.host, port=args.port,
+                             browser=args.browser, headless=args.xvfb,
+                             version=test_version)
+
+    groups = ('monitoring', 'troubleshooting', 'configuration')
+    selected_groups = [group for group in groups if getattr(args, group)]
+    if args.all or not selected_groups:
+        selected_groups = list(groups)
+
+    selected_tests = set()
+    if 'monitoring' in selected_groups:
+        selected_tests.update(name for name in results.my_tests
+                              if name.startswith(('monitoring_', 'verify_')))
+        selected_tests.discard('monitoring_status_node_fence')
+        selected_tests.update(('configuration_resources_primitive_add',
+                               'configuration_edit_resources_primitive_delete'))
+    if 'troubleshooting' in selected_groups:
+        selected_tests.update(name for name in results.my_tests
+                              if name.startswith('troubleshooting_'))
+    if 'configuration' in selected_groups:
+        selected_tests.update(name for name in results.my_tests
+                              if name.startswith('configuration_'))
+        selected_tests.add('monitoring_status_node_fence')
+    for name in results.my_tests:
+        if name not in selected_tests:
+            results.set_test_status(name, 'skipped')
+
+    runners = {'monitoring': run_monitoring,
+               'troubleshooting': run_troubleshooting,
+               'configuration': run_configuration}
+    for group in selected_groups:
+        print(f"Running {group} tests")
+        runners[group](args, browser, results, ssh, test_version)
 
     # Save results if run with -r or --results
     if args.results:
