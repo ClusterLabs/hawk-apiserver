@@ -97,6 +97,8 @@ class Xpath:
     WIZARDS_FILESYSTEM = '//span[contains(@href, "file_system")]'
     WIZARDS_NFS = '//span[contains(@href, "nfs")]'
     WIZARDS_SAP = '//span[contains(@href, "sap")]'
+    WIZARDS_SERVER = '//span[contains(@href, "server")]'
+    WIZARDS_SYSTEM_MANAGEMENT = '//span[contains(@href, "system_management")]'
 
 # Move out long strings just to make the code neater
 class LongLiterals:
@@ -2502,6 +2504,213 @@ class HawkTestDriver:
             return False
         self.driver.refresh()
         return self.remove_rsc('rsc_fs_NA0_sapna0db')
+
+    def test_server_wizard_apache(self):
+        """Run the Apache Webserver wizard and check its final success notification."""
+        print("TEST: test_server_wizard_apache: Run Apache Webserver wizard")
+        self.click_if_major_version("15", 'configuration')
+        if not self.click_on('Wizards'):
+            return False
+        self.check_and_click_by_xpath('while clicking Server', [Xpath.WIZARDS_SERVER])
+        if not self.test_status or not self.click_on('Apache Webserver'):
+            return False
+        self.fill_value('apache.id', 'apache1')
+        self.check_and_click_by_xpath('while opening the virtual IP step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.fill_value('apache.virtual-ip.ip', '192.0.2.10')
+        self.check_and_click_by_xpath('while opening the optional filesystem step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.check_and_click_by_xpath('while opening the optional database step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Verify"]')
+        if not elem:
+            print("ERROR: Couldn't find [Verify] button on Apache Webserver Wizard")
+            return False
+        elem.click()
+        time.sleep(3)
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Apply"]')
+        if not elem:
+            print("ERROR: Couldn't find [Apply] button on Apache Webserver Wizard")
+            return False
+        elem.click()
+        try:
+            WebDriverWait(self.driver, 180 * self.timeout_scale).until(
+                EC.visibility_of_element_located((
+                    By.CSS_SELECTOR, '.notifications .alert-success')))
+        except TimeoutException:
+            print("ERROR: Apache Webserver wizard did not complete successfully")
+            return False
+        print("INFO: Apache Webserver wizard completed successfully")
+        return True
+
+    def test_remove_apache(self):
+        """Remove the resources created by the Apache Webserver wizard."""
+        print("TEST: test_remove_apache: Remove Apache Webserver wizard resources")
+        if not self.remove_rsc('g-apache1'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('apache1'):
+            return False
+        self.driver.refresh()
+        return self.remove_rsc('apache1-vip')
+
+    def test_server_wizard_haproxy(self):
+        """Run the HAProxy wizard and check its final success notification."""
+        print("TEST: test_server_wizard_haproxy: Run HAProxy wizard")
+        self.click_if_major_version("15", 'configuration')
+        if not self.click_on('Wizards'):
+            return False
+        self.check_and_click_by_xpath('while clicking Server', [Xpath.WIZARDS_SERVER])
+        if not self.test_status or not self.click_on('HAProxy'):
+            return False
+        self.fill_value('haproxy.id', 'haproxy1')
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Verify"]')
+        if not elem:
+            print("ERROR: Couldn't find [Verify] button on HAProxy Wizard")
+            return False
+        elem.click()
+        time.sleep(3)
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Apply"]')
+        if not elem:
+            print("ERROR: Couldn't find [Apply] button on HAProxy Wizard")
+            return False
+        elem.click()
+        try:
+            WebDriverWait(self.driver, 180 * self.timeout_scale).until(
+                EC.visibility_of_element_located((
+                    By.CSS_SELECTOR, '.notifications .alert-success')))
+        except TimeoutException:
+            print("ERROR: HAProxy wizard did not complete successfully")
+            return False
+        print("INFO: HAProxy wizard completed successfully")
+        return True
+
+    def test_remove_haproxy(self):
+        """Remove the primitive created by the HAProxy wizard."""
+        print("TEST: test_remove_haproxy: Remove HAProxy wizard resource")
+        return self.remove_rsc('haproxy1')
+
+    def test_server_wizard_nginx(self):
+        """Run the Nginx Webserver wizard and check its final success notification."""
+        print("TEST: test_server_wizard_nginx: Run Nginx Webserver wizard")
+        self.click_if_major_version("15", 'configuration')
+        if not self.click_on('Wizards'):
+            return False
+        self.check_and_click_by_xpath('while clicking Server', [Xpath.WIZARDS_SERVER])
+        if not self.test_status or not self.click_on('Nginx Webserver'):
+            return False
+        self.fill_value('nginx.id', 'nginx1')
+        self.check_and_click_by_xpath('while opening the virtual IP step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.fill_value('nginx.virtual-ip.ip', '192.0.2.10')
+        self.check_and_click_by_xpath('while opening the optional filesystem step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.check_and_click_by_xpath('while opening the optional database step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Verify"]')
+        if not elem:
+            print("ERROR: Couldn't find [Verify] button on Nginx Webserver Wizard")
+            return False
+        elem.click()
+        time.sleep(3)
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Apply"]')
+        if not elem:
+            print("ERROR: Couldn't find [Apply] button on Nginx Webserver Wizard")
+            return False
+        elem.click()
+        try:
+            WebDriverWait(self.driver, 180 * self.timeout_scale).until(
+                EC.visibility_of_element_located((
+                    By.CSS_SELECTOR, '.notifications .alert-success')))
+        except TimeoutException:
+            print("ERROR: Nginx Webserver wizard did not complete successfully")
+            return False
+        print("INFO: Nginx Webserver wizard completed successfully")
+        return True
+
+    def test_remove_nginx(self):
+        """Remove the resources created by the Nginx Webserver wizard."""
+        print("TEST: test_remove_nginx: Remove Nginx Webserver wizard resources")
+        if not self.remove_rsc('g-nginx1'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('nginx1'):
+            return False
+        self.driver.refresh()
+        return self.remove_rsc('nginx1-vip')
+
+    def test_system_wizard_cryptctl(self):
+        """Run the A utility for setting up LUKS-based disk encryption wizard and check its final success notification."""
+        print("TEST: test_system_wizard_cryptctl: Run A utility for setting up LUKS-based disk encryption wizard")
+        self.click_if_major_version("15", 'configuration')
+        if not self.click_on('Wizards'):
+            return False
+        self.check_and_click_by_xpath('while clicking System Management', [Xpath.WIZARDS_SYSTEM_MANAGEMENT])
+        if not self.test_status or not self.click_on('A utility for setting up LUKS-based disk encryption'):
+            return False
+        self.fill_value('cryptctl.cert-path', '/etc/hawk/hawk.pem')
+        self.fill_value('cryptctl.cert-key-path', '/etc/hawk/hawk.key')
+        self.check_and_click_by_xpath('while opening the virtual IP step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.fill_value('cryptctl.virtual-ip.ip', '192.0.2.10')
+        self.check_and_click_by_xpath('while opening the filesystem step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        self.fill_value('cryptctl.filesystem.device', '/dev/null')
+        self.fill_value('cryptctl.filesystem.fstype', 'xfs')
+        self.check_and_click_by_xpath('while opening the cryptctl server step',
+                                      ['//*[self::button or self::a][contains(@class, "next")]'])
+        if not self.test_status:
+            return False
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Verify"]')
+        if not elem:
+            print("ERROR: Couldn't find [Verify] button on cryptctl Wizard")
+            return False
+        elem.click()
+        time.sleep(3)
+        elem = self.find_element(By.CSS_SELECTOR, 'input[name="submit"][value="Apply"]')
+        if not elem:
+            print("ERROR: Couldn't find [Apply] button on cryptctl Wizard")
+            return False
+        elem.click()
+        try:
+            WebDriverWait(self.driver, 180 * self.timeout_scale).until(
+                EC.visibility_of_element_located((
+                    By.CSS_SELECTOR, '.notifications .alert-success')))
+        except TimeoutException:
+            print("ERROR: cryptctl wizard did not complete successfully")
+            return False
+        print("INFO: cryptctl wizard completed successfully")
+        return True
+
+    def test_remove_cryptctl(self):
+        """Remove the resources created by the cryptctl wizard."""
+        print("TEST: test_remove_cryptctl: Remove cryptctl wizard resources")
+        if not self.remove_rsc('group-cryptctl'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('cryptctl-server-service'):
+            return False
+        self.driver.refresh()
+        if not self.remove_rsc('cryptctl-filesystem'):
+            return False
+        self.driver.refresh()
+        return self.remove_rsc('cryptctl-vip')
 
     def test_basic_wizard_virtual_ip(self, virtual_ip):
         '''
