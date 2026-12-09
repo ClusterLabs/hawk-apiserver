@@ -120,7 +120,7 @@ class HawkTestSSH:
                 False when configuration is not defined in configuration
         '''
         print(f"TEST: verify_primitive: check primitive [{primitive}] exists")
-        matches = [re.escape(f"{primitive} Dummy"),
+        matches = [rf"\bprimitive\s+{re.escape(primitive)}\s+(?:ocf:(?:pacemaker|heartbeat):)?Dummy\b",
                    r"op start\b[^\n]*\btimeout=35s\b",
                    r"op monitor\b(?=[^\n]*\btimeout=9s\b)(?=[^\n]*\binterval=13s\b)",
                    "meta target-role=Started"]

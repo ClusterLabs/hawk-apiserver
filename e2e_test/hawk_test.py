@@ -117,8 +117,8 @@ def run_monitoring(args, browser, results, ssh, test_version):
     ssh.verify_primitive(primitive, test_version, results)
     browser.test('monitoring_status_primitive_copy', results)
     browser.test('monitoring_status_primitive_rename', results)
-    browser.test('monitoring_status_primitive_delete', results)
-    browser.test('configuration_edit_resources_primitive_delete', results, primitive)
+    browser.test('monitoring_status_primitive_delete', results, 'dummy_primitive')
+    browser.test('monitoring_status_primitive_delete', results, primitive)
     ssh.verify_primitive_removed(primitive, results)
 
 
@@ -139,20 +139,34 @@ def run_configuration(args, browser, results, ssh, test_version):
     location = 'fencing-sbd-location'
     colocation = 'cool_colocation'
     order = 'cool_order'
+    browser.test('configuration_resources_primitive_add', results, primitive, 'Stopped')
+    browser.test('configuration_edit_resources_primitive_update', results, primitive)
+    browser.test('configuration_edit_resources_primitive_rename', results, primitive)
+    primitive = 'dummy_primitive'
     browser.test('configuration_resources_group_add', results, group)
     browser.test('configuration_edit_resources_group_delete', results, group)
     browser.test('configuration_resources_clone_add', results, clone)
     browser.test('configuration_edit_resources_clone_delete', results, clone)
     browser.test('configuration_resources_tag_add', results, tag)
-    browser.test('configuration_edit_tags_tag_delete', results, tag)
+    browser.test('configuration_edit_tags_tag_update', results, tag)
+    browser.test('configuration_edit_tags_tag_rename', results, tag)
+    browser.test('configuration_edit_tags_tag_delete', results, 'dummy_primitive-tag')
     browser.test('configuration_resources_alert_add', results, alert)
-    browser.test('configuration_edit_alerts_alert_delete', results, alert)
+    browser.test('configuration_edit_alerts_alert_update', results, alert)
+    browser.test('configuration_edit_alerts_alert_rename', results, alert)
+    browser.test('configuration_edit_alerts_alert_delete', results, 'renamed-alert')
+    browser.test('configuration_edit_fencing_level_add', results, ssh)
+    browser.test('configuration_edit_fencing_level_update', results)
+    browser.test('configuration_edit_fencing_level_delete', results)
     browser.test('configuration_constraints_location_add', results, location, ssh)
-    browser.test('configuration_edit_constraints_location_delete', results, location)
-    browser.test('configuration_resources_primitive_add', results, primitive)
-    browser.test('configuration_constraints_colocation_add', results, colocation)
+    browser.test('configuration_edit_constraints_location_update', results, location)
+    browser.test('configuration_edit_constraints_location_rename', results, location)
+    browser.test('configuration_edit_constraints_location_delete', results, 'renamed-location')
+    browser.test('configuration_constraints_colocation_add', results, colocation, primitive)
     browser.test('configuration_edit_constraints_colocation_delete', results, colocation)
-    browser.test('configuration_constraints_order_add', results, order)
+    browser.test('configuration_edit_node_attribute_add', results, ssh)
+    browser.test('configuration_edit_node_attribute_delete', results, ssh)
+    browser.test('configuration_constraints_order_add', results, order, primitive)
     browser.test('configuration_edit_constraints_order_delete', results, order)
     browser.test('configuration_edit_resources_primitive_delete', results, primitive)
     browser.test('configuration_wizards_basic_health', results)
@@ -214,8 +228,6 @@ def run_configuration(args, browser, results, ssh, test_version):
     results.set_test_status('configuration_wizards_system_cryptctl', 'skipped')
     results.set_test_status('configuration_wizards_system_cryptctl_cleanup', 'skipped')
     browser.test('configuration_cluster_options_check', results, ssh)
-    browser.test('configuration_edit_node_attribute_add', results, ssh)
-    browser.test('configuration_edit_node_attribute_delete', results, ssh)
     browser.test('configuration_edit_tabs_open', results)
     if args.slave:
         browser.addr = args.slave
@@ -268,8 +280,7 @@ def main():
         selected_tests.update(name for name in results.my_tests
                               if name.startswith(('monitoring_', 'verify_')))
         selected_tests.discard('monitoring_status_node_fence')
-        selected_tests.update(('configuration_resources_primitive_add',
-                               'configuration_edit_resources_primitive_delete'))
+        selected_tests.add('configuration_resources_primitive_add')
     if 'troubleshooting' in selected_groups:
         selected_tests.update(name for name in results.my_tests
                               if name.startswith('troubleshooting_'))
