@@ -227,6 +227,8 @@ def run_configuration(args, browser, results, ssh, test_version):
     browser.test('configuration_wizards_server_nginx_cleanup', results)
     results.set_test_status('configuration_wizards_system_cryptctl', 'skipped')
     results.set_test_status('configuration_wizards_system_cryptctl_cleanup', 'skipped')
+    browser.test('configuration_edit_show', results)
+    browser.test('configuration_edit_xml', results)
     browser.test('configuration_cluster_options_check', results, ssh)
     browser.test('configuration_cluster_acl_enable', results)
     browser.test('configuration_roles_role_add', results)
