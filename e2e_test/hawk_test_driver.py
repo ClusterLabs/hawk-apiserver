@@ -1475,6 +1475,46 @@ class HawkTestDriver:
         print(f"ERROR: Could not create group [{group}]")
         return False
 
+    def configuration_edit_show(self):
+        """Open Show from Edit Configuration and check the displayed crm configuration."""
+        print("TEST: configuration_edit_show: Open Show configuration")
+        self.check_edit_conf()
+        self.check_and_click_by_xpath("Cannot open Show configuration", [
+            '//a[@href="/cib/live/config"]'
+        ])
+        if not self.test_status:
+            return False
+        configuration = self.find_element(By.CSS_SELECTOR, 'pre code')
+        if not configuration or 'primitive fencing-sbd ' not in configuration.text:
+            print("ERROR: Show did not display the fencing-sbd resource configuration")
+            return False
+        print("INFO: Successfully displayed the crm configuration")
+        return True
+
+    def configuration_edit_xml(self):
+        """Open XML from Edit Configuration and check the displayed configuration XML."""
+        print("TEST: configuration_edit_xml: Open XML configuration")
+        self.check_edit_conf()
+        self.check_and_click_by_xpath("Cannot open XML configuration", [
+            '//a[@href="/cib/live/config?xml=true"]'
+        ])
+        if not self.test_status:
+            return False
+        configuration = self.find_element(By.CSS_SELECTOR, 'pre code')
+        if not configuration:
+            print("ERROR: XML configuration was not displayed")
+            return False
+        try:
+            root = ET.fromstring(configuration.text)
+        except ET.ParseError:
+            print("ERROR: The displayed configuration is not valid XML")
+            return False
+        if root.find('.//primitive[@id="fencing-sbd"]') is None:
+            print("ERROR: XML configuration does not contain fencing-sbd")
+            return False
+        print("INFO: Successfully displayed the XML configuration")
+        return True
+
     def configuration_cluster_options_check(self, ssh):
         '''
         The test does two things.
