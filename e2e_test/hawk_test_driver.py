@@ -1590,6 +1590,231 @@ class HawkTestDriver:
         return self.test_status
 
 
+    def configuration_cluster_acl_enable(self):
+        """Enable ACLs through Cluster Configuration and leave them enabled."""
+        print("TEST: configuration_cluster_acl_enable: Set enable-acl=true")
+        self.click_if_major_version("15", 'configuration')
+        self.check_and_click_by_xpath("Click on Cluster Configuration", [Xpath.HREF_CRM_CONFIG_EDIT])
+        if not self.test_status:
+            return False
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                EC.element_to_be_clickable((By.NAME, 'submit')))
+            if not self.driver.find_elements(By.NAME, 'crm_config[crm_config][enable-acl]'):
+                picker = self.find_element(By.NAME, 'temp_crm_config[crm_config]')
+                if not picker:
+                    return False
+                Select(picker).select_by_value('enable-acl')
+            value = self.find_element(By.NAME, 'crm_config[crm_config][enable-acl]')
+            if not value:
+                print("ERROR: Couldn't find the enable-acl selector")
+                return False
+            Select(value).select_by_value('true')
+            self.check_and_click_by_xpath("Cannot enable ACLs", [Xpath.RSC_OK_SUBMIT])
+            if not self.test_status or not self.verify_success():
+                return False
+            self.driver.refresh()
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                EC.element_to_be_clickable((By.NAME, 'submit')))
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                lambda driver: driver.find_element(By.NAME, 'crm_config[crm_config][enable-acl]')
+                .get_attribute('value') == 'true')
+        except TimeoutException:
+            print("ERROR: Cluster Configuration did not save enable-acl=true")
+            return False
+        print("INFO: Successfully enabled ACLs")
+        return True
+
+    def configuration_roles_role_add(self, role="dummy-role"):
+        """Create dummy-role with read access to fencing-sbd."""
+        print(f"TEST: configuration_roles_role_add: Create {role}")
+        self.click_if_major_version("15", 'configuration')
+        if not self.click_on('Roles'):
+            return False
+        self.check_and_click_by_xpath("Cannot open Create Role", ['//a[@href="/cib/live/roles/new"]'])
+        if not self.test_status:
+            return False
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                EC.element_to_be_clickable((By.NAME, 'submit')))
+            self.fill_value('role[id]', role)
+            right = self.find_element(By.NAME, 'role[rules_attributes][0][right]')
+            if not right:
+                return False
+            Select(right).select_by_value('read')
+            self.fill_value('role[rules_attributes][0][tag]', '')
+            self.fill_value('role[rules_attributes][0][ref]', '')
+            self.fill_value('role[rules_attributes][0][xpath]', "//primitive[@id='fencing-sbd']")
+            self.check_and_click_by_xpath("Cannot create the role", [Xpath.RSC_OK_SUBMIT])
+            if not self.test_status or not self.verify_success():
+                return False
+            self.driver.refresh()
+            link = self.find_element(By.XPATH, f'//a[@href="/cib/live/roles/{role}/edit"]')
+            if not link:
+                print("ERROR: Couldn't find dummy-role after creation")
+                return False
+        except TimeoutException:
+            print("ERROR: Couldn't create dummy-role")
+            return False
+        print("INFO: Successfully created dummy-role")
+        return True
+
+    def configuration_roles_role_update(self):
+        """Change dummy-role from read to write access for fencing-sbd."""
+        print("TEST: configuration_roles_role_update: Update dummy-role")
+        self.click_if_major_version("15", 'configuration')
+        if not self.click_on('Roles'):
+            return False
+        self.check_and_click_by_xpath("Cannot edit dummy-role", [
+            '//a[@href="/cib/live/roles/dummy-role/edit"]'
+        ])
+        if not self.test_status:
+            return False
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                EC.element_to_be_clickable((By.NAME, 'submit')))
+            right = self.find_element(By.NAME, 'role[rules_attributes][0][right]')
+            if not right:
+                return False
+            Select(right).select_by_value('write')
+            self.fill_value('role[rules_attributes][0][tag]', '')
+            self.fill_value('role[rules_attributes][0][ref]', '')
+            self.fill_value('role[rules_attributes][0][xpath]', "//primitive[@id='fencing-sbd']")
+            self.check_and_click_by_xpath("Cannot update dummy-role", [Xpath.RSC_OK_SUBMIT])
+            if not self.test_status or not self.verify_success():
+                return False
+            self.driver.refresh()
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                EC.element_to_be_clickable((By.NAME, 'submit')))
+            right = self.find_element(By.NAME, 'role[rules_attributes][0][right]')
+            xpath = self.find_element(By.NAME, 'role[rules_attributes][0][xpath]')
+            if (not right or right.get_attribute('value') != 'write'
+                    or not xpath or xpath.get_attribute('value') != "//primitive[@id='fencing-sbd']"):
+                print("ERROR: The updated role rule was not saved")
+                return False
+        except TimeoutException:
+            print("ERROR: Couldn't update dummy-role")
+            return False
+        print("INFO: Successfully updated dummy-role")
+        return True
+
+    def configuration_roles_role_delete(self, role="dummy-role"):
+        """Delete dummy-role through the Roles table."""
+        print(f"TEST: configuration_roles_role_delete: Delete {role}")
+        self.click_if_major_version("15", 'configuration')
+        if not self.click_on('Roles'):
+            return False
+        self.check_and_click_by_xpath("Cannot delete dummy-role", [
+            f'//a[@href="/cib/live/roles/{role}" and contains(@class, "delete")]',
+            Xpath.COMMIT_BTN_DANGER
+        ])
+        if not self.test_status or not self.verify_success():
+            return False
+        self.driver.refresh()
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                EC.presence_of_element_located((By.CSS_SELECTOR, 'table.roles[aria-busy="false"] tbody')))
+            if self.driver.find_elements(By.XPATH, f'//a[@href="/cib/live/roles/{role}/edit"]'):
+                print("ERROR: dummy-role was not deleted")
+                return False
+        except TimeoutException:
+            print("ERROR: Couldn't reload the Roles table")
+            return False
+        print("INFO: Successfully deleted dummy-role")
+        return True
+
+    def configuration_targets_target_add(self):
+        """Create dummy-target with dummy-role assigned."""
+        print("TEST: configuration_targets_target_add: Create dummy-target")
+        self.click_if_major_version("15", 'configuration')
+        if not self.click_on('Targets'):
+            return False
+        self.check_and_click_by_xpath("Cannot open Create ACL Target", [
+            '//a[@href="/cib/live/users/new"]'
+        ])
+        if not self.test_status:
+            return False
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                EC.element_to_be_clickable((By.NAME, 'submit')))
+            self.fill_value('user[id]', 'dummy-target')
+            roles = self.find_element(By.NAME, 'user[roles][]')
+            if not roles:
+                return False
+            Select(roles).select_by_value('dummy-role')
+            self.check_and_click_by_xpath("Cannot create dummy-target", [Xpath.RSC_OK_SUBMIT])
+            if not self.test_status or not self.verify_success():
+                return False
+            self.driver.refresh()
+            if not self.find_element(By.XPATH, '//a[@href="/cib/live/users/dummy-target/edit"]'):
+                print("ERROR: Couldn't find dummy-target after creation")
+                return False
+        except TimeoutException:
+            print("ERROR: Couldn't create dummy-target")
+            return False
+        print("INFO: Successfully created dummy-target")
+        return True
+
+    def configuration_targets_target_update(self):
+        """Change dummy-target from dummy-role to dummy-role2."""
+        print("TEST: configuration_targets_target_update: Update dummy-target")
+        self.click_if_major_version("15", 'configuration')
+        if not self.click_on('Targets'):
+            return False
+        self.check_and_click_by_xpath("Cannot edit dummy-target", [
+            '//a[@href="/cib/live/users/dummy-target/edit"]'
+        ])
+        if not self.test_status:
+            return False
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                EC.element_to_be_clickable((By.NAME, 'submit')))
+            roles = self.find_element(By.NAME, 'user[roles][]')
+            if not roles:
+                return False
+            Select(roles).deselect_all()
+            Select(roles).select_by_value('dummy-role2')
+            self.check_and_click_by_xpath("Cannot update dummy-target", [Xpath.RSC_OK_SUBMIT])
+            if not self.test_status or not self.verify_success():
+                return False
+            self.driver.refresh()
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                EC.element_to_be_clickable((By.NAME, 'submit')))
+            roles = self.find_element(By.NAME, 'user[roles][]')
+            if not roles or [option.get_attribute('value') for option in Select(roles).all_selected_options] != ['dummy-role2']:
+                print("ERROR: The target role assignment was not saved")
+                return False
+        except TimeoutException:
+            print("ERROR: Couldn't update dummy-target")
+            return False
+        print("INFO: Successfully updated dummy-target")
+        return True
+
+    def configuration_targets_target_delete(self):
+        """Delete dummy-target through the Targets table."""
+        print("TEST: configuration_targets_target_delete: Delete dummy-target")
+        self.click_if_major_version("15", 'configuration')
+        if not self.click_on('Targets'):
+            return False
+        self.check_and_click_by_xpath("Cannot delete dummy-target", [
+            '//a[@href="/cib/live/users/dummy-target" and contains(@class, "delete")]',
+            Xpath.COMMIT_BTN_DANGER
+        ])
+        if not self.test_status or not self.verify_success():
+            return False
+        self.driver.refresh()
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                EC.presence_of_element_located((By.CSS_SELECTOR, 'table.users[aria-busy="false"] tbody')))
+            if self.driver.find_elements(By.XPATH, '//a[@href="/cib/live/users/dummy-target/edit"]'):
+                print("ERROR: dummy-target was not deleted")
+                return False
+        except TimeoutException:
+            print("ERROR: Couldn't reload the Targets table")
+            return False
+        print("INFO: Successfully deleted dummy-target")
+        return True
+
     def configuration_edit_node_attribute_add(self, ssh):
         """Edit the current node through Edit Configuration and add foo=bar."""
         print("TEST: configuration_edit_node_attribute_add: Add foo=bar to the current node")
@@ -1783,7 +2008,7 @@ class HawkTestDriver:
         print("INFO: Successfully changed the fencing level index to 2")
         return True
 
-    def configuration_edit_fencing_level_delete(self):
+    def configuration_edit_fencing_level_delete(self, ssh):
         """Remove the topology level and its stopped fencing fixture."""
         print("TEST: configuration_edit_fencing_level_delete: Remove fencing level and fixture")
         self.check_edit_conf()
@@ -1810,6 +2035,14 @@ class HawkTestDriver:
                 return False
         except TimeoutException:
             print("ERROR: Couldn't remove the fencing level")
+            return False
+        _, stdout, stderr = ssh.ssh.exec_command('cibadmin --query')
+        cib = stdout.read().decode()
+        if stdout.channel.recv_exit_status() != 0:
+            print(f"ERROR: Couldn't verify topology cleanup: {stderr.read().decode()}")
+            return False
+        if ET.fromstring(cib).find('./configuration/fencing-topology') is not None:
+            print("ERROR: The fencing-topology container was not deleted from the CIB")
             return False
         return self.remove_rsc('topology-sbd')
 
