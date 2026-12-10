@@ -600,11 +600,12 @@ class HawkTestDriver:
             return False
         return self.click_on('Command Log')
 
-    def configuration_resources_primitive_add(self, primitive):
+    def configuration_resources_primitive_add(self, primitive, target_role="Started"):
         '''
         Add primitive resources
         Args:
             primitive (str): primitive
+            target_role (str): Started or Stopped
         Returns:
             boolean: True for successful and False for failure
         '''
@@ -626,6 +627,12 @@ class HawkTestDriver:
         elem.click()
         self.check_and_click_by_xpath("Couldn't find value [ocf] for primitive class",
                                       [Xpath.OCF_OPT_LIST])
+        provider_option = self.find_element(
+            By.CSS_SELECTOR, 'select[name="primitive[provider]"] option[value="pacemaker"]')
+        if not provider_option:
+            print(f"ERROR: Couldn't find provider [pacemaker]. Cannot add primitive [{primitive}].")
+            return False
+        Select(provider_option.find_element(By.XPATH, '..')).select_by_value('pacemaker')
         elem = self.find_element(By.NAME, 'primitive[type]')
         if not elem:
             print(f"ERROR: Couldn't find element [primitive[type]]. Cannot add primitive [{primitive}].")
@@ -657,8 +664,7 @@ class HawkTestDriver:
                   f"Cannot add primitive [{primitive}].")
             return False
         time.sleep(1)
-        elem.click()
-        self.check_and_click_by_xpath(Error.PRIMITIVE_TARGET_ROLE_ERR, [Xpath.TARGET_ROLE_STARTED])
+        Select(elem).select_by_value(target_role)
         elem = self.find_element(By.NAME, 'submit')
         if not elem:
             print(f"ERROR: Couldn't find submit button for primitive [{primitive}] creation.")
@@ -773,23 +779,23 @@ class HawkTestDriver:
         print("ERROR: failed to rename dum_primitive into dummy_primitive")
         return False
 
-    def monitoring_status_primitive_delete(self):
+    def monitoring_status_primitive_delete(self, primitive):
         '''
-        Delete the dummy_primitive. Assumes dummy_primitive resource is the second one listed on the
-        resources table
+        Delete the named primitive through the Status page and primitive editor.
+        Args:
+            primitive (str): primitive resource ID
         Returns:
             boolean: True if successful or False if failed
         '''
-        print("TEST: monitoring_status_primitive_delete: Delete the dummy_primitive")
-        resource_number_from_top = 2 # 1. cool_primitive, 2. dummy_primitive, 3. fencing-sbd|stonith-sbd
+        print(f"TEST: monitoring_status_primitive_delete: Delete {primitive}")
 
         time.sleep(BIG_TIMEOUT)
         if self.find_element(By.XPATH, Xpath.RSC_ROWS_NEW):
             # First, click on edit
             time.sleep(2)
-            self.check_and_click_by_xpath(Error.DUMMY_PRIMITIVE_ERR, [
-                                                Xpath.DROP_DOWN_FORMAT.format(resource_number_from_top),
-                                                Xpath.DUMMY_PRIMITIVE_EDIT])
+            self.check_and_click_by_xpath(f"Cannot edit primitive [{primitive}]", [
+                f'//*[@id="resources"]//tr[td[normalize-space(.)="{primitive}"]]//button[contains(@class, "dropdown-toggle")]',
+                f'//a[contains(@href, "/primitives/{primitive}/edit")]'])
 
 
             # Second, click on Delete
@@ -809,10 +815,10 @@ class HawkTestDriver:
             commit_btn.click()
 
             if self.verify_success():
-                print("INFO: dummy_primitive was successfully deleted")
+                print(f"INFO: {primitive} was successfully deleted")
                 return True
 
-        print("ERROR: failed to delete dummy_primitive")
+        print(f"ERROR: failed to delete {primitive}")
         return False
 
     def remove_rsc(self, name, tab=None, fast=True):
@@ -879,6 +885,82 @@ class HawkTestDriver:
         print(f"ERROR: Could not create tag [{tag}]")
         return False
 
+    def configuration_edit_tags_tag_update(self, tag):
+        """Change the tag reference from fencing-sbd to dummy_primitive."""
+        print(f"TEST: configuration_edit_tags_tag_update: Change {tag} to refer to dummy_primitive")
+        self.check_edit_conf()
+        self.check_and_click_by_xpath("Click on Tags", [Xpath.HREF_TAGS])
+        self.check_and_click_by_xpath(f"Cannot edit tag [{tag}]", [
+            f'//a[contains(@class, "edit") and @href="/cib/live/tags/{tag}/edit"]'
+        ])
+        if not self.test_status:
+            return False
+        try:
+            fencing = WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                EC.element_to_be_clickable((
+                    By.CSS_SELECTOR, 'input[type="checkbox"][value="fencing-sbd"]')))
+            if fencing.is_selected():
+                fencing.click()
+            primitive = WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                EC.element_to_be_clickable((
+                    By.CSS_SELECTOR, 'input[type="checkbox"][value="dummy_primitive"]')))
+            if not primitive.is_selected():
+                primitive.click()
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                EC.element_to_be_clickable((By.NAME, 'submit'))).click()
+        except TimeoutException:
+            print("ERROR: Couldn't update the tag objects")
+            return False
+        if not self.verify_success():
+            return False
+        self.driver.refresh()
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                EC.element_to_be_clickable((
+                    By.CSS_SELECTOR, 'input[type="checkbox"][value="dummy_primitive"]')))
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                EC.element_located_to_be_selected((
+                    By.CSS_SELECTOR, 'input[type="checkbox"][value="dummy_primitive"]')))
+            fencing = self.find_element(
+                By.CSS_SELECTOR, 'input[type="checkbox"][value="fencing-sbd"]')
+            if not fencing or fencing.is_selected():
+                print("ERROR: The tag still refers to fencing-sbd")
+                return False
+        except TimeoutException:
+            print("ERROR: The tag reference to dummy_primitive was not saved")
+            return False
+        print("INFO: Successfully changed the tag reference to dummy_primitive")
+        return True
+
+    def configuration_edit_tags_tag_rename(self, tag):
+        """Rename a tag to dummy_primitive-tag using the Tags table A-button."""
+        print(f"TEST: configuration_edit_tags_tag_rename: Rename {tag} to dummy_primitive-tag")
+        self.check_edit_conf()
+        self.check_and_click_by_xpath("Click on Tags", [Xpath.HREF_TAGS])
+        self.check_and_click_by_xpath(f"Cannot rename tag [{tag}]", [
+            f'//tr[td[normalize-space(.)="{tag}"]]//a[contains(@class, "rename")]'
+        ])
+        if not self.test_status:
+            return False
+        self.fill_value('renamePopupInputTo', 'dummy_primitive-tag')
+        self.check_and_click_by_xpath("Cannot confirm the tag rename", [
+            '//button[@type="submit" and .//i[contains(@class, "fa-save")]]'
+        ])
+        if not self.test_status or not self.verify_success():
+            print("ERROR: Couldn't rename the tag")
+            return False
+        self.driver.refresh()
+        self.check_and_click_by_xpath("Click on Tags", [Xpath.HREF_TAGS])
+        if not self.test_status:
+            return False
+        row = self.find_element(By.XPATH,
+            '//tr[td[normalize-space(.)="dummy_primitive-tag"] and td[normalize-space(.)="dummy_primitive"]]')
+        if not row:
+            print("ERROR: The renamed tag or its dummy_primitive reference was not saved")
+            return False
+        print("INFO: Successfully renamed the tag to dummy_primitive-tag")
+        return True
+
     def configuration_edit_tags_tag_delete(self, tag):
         """Remove a tag from the Edit Configuration Tags tab."""
         print(f"TEST: configuration_edit_tags_tag_delete: Remove Tag: {tag}")
@@ -887,7 +969,10 @@ class HawkTestDriver:
     def configuration_resources_alert_add(self, alert):
         """Create an alert with the path set to a dot."""
         print(f"TEST: configuration_resources_alert_add: Adding alert [{alert}]")
-        self.driver.get(f'https://{self.addr}:{self.port}/cib/live/alerts/new')
+        self.click_if_major_version("15", 'configuration')
+        self.check_and_click_by_xpath("Click on Add Resource", [Xpath.RESOURCES_TYPES])
+        if not self.test_status or not self.click_on('Alert'):
+            return False
         for name, value in [('alert[id]', alert), ('alert[path]', '.')]:
             elem = self.find_element(By.NAME, name)
             if not elem:
@@ -907,6 +992,85 @@ class HawkTestDriver:
             return True
         print(f"ERROR: Could not create alert [{alert}]")
         return False
+
+    def configuration_edit_alerts_alert_update(self, alert):
+        """Edit an alert from the Alerts table and add instance attribute foo=bar."""
+        print(f"TEST: configuration_edit_alerts_alert_update: Add instance attribute foo=bar to {alert}")
+        self.check_edit_conf()
+        self.check_and_click_by_xpath("Click on Alerts", [Xpath.HREF_ALERTS])
+        self.check_and_click_by_xpath(f"Cannot edit alert [{alert}]", [
+            f'//a[contains(@class, "edit") and @href="/cib/live/alerts/{alert}/edit"]'
+        ])
+        if not self.test_status:
+            return False
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                EC.element_to_be_clickable((By.NAME, 'submit')))
+        except TimeoutException:
+            print("ERROR: Couldn't load the alert editor")
+            return False
+        host = self.find_element(By.CSS_SELECTOR, '#alert-params x-inputs-kvgroup')
+        if not host:
+            print("ERROR: Couldn't find the alert instance attribute control")
+            return False
+        loaded = self.driver.execute_async_script(
+            "const done = arguments[arguments.length - 1];"
+            "arguments[0].loaded.then(done);", host)
+        if not loaded:
+            print("ERROR: Couldn't load the alert instance attribute")
+            return False
+        name = host.shadow_root.find_element(
+            By.CSS_SELECTOR, 'input[aria-label="Instance attribute name"]')
+        name.clear()
+        name.send_keys('foo')
+        host.shadow_root.find_element(By.CSS_SELECTOR, 'button[title="Add Attribute"]').click()
+        value = host.shadow_root.find_element(By.CSS_SELECTOR, 'input[aria-label="foo"]')
+        value.clear()
+        value.send_keys('bar')
+        self.check_and_click_by_xpath("Cannot apply the alert instance attribute", [Xpath.RSC_OK_SUBMIT])
+        if not self.test_status or not self.verify_success():
+            print("ERROR: Couldn't update the alert instance attribute")
+            return False
+        self.driver.refresh()
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                lambda driver: driver.find_element(By.CSS_SELECTOR, '#alert-params x-inputs-kvgroup')
+                .shadow_root.find_element(By.CSS_SELECTOR, 'input[aria-label="foo"]')
+                .get_attribute('value') == 'bar')
+        except TimeoutException:
+            print("ERROR: The alert instance attribute foo=bar was not saved")
+            return False
+        print("INFO: Successfully saved alert instance attribute foo=bar")
+        return True
+
+    def configuration_edit_alerts_alert_rename(self, alert):
+        """Rename an alert to renamed-alert using the Alerts table A-button."""
+        print(f"TEST: configuration_edit_alerts_alert_rename: Rename {alert} to renamed-alert")
+        self.check_edit_conf()
+        self.check_and_click_by_xpath("Click on Alerts", [Xpath.HREF_ALERTS])
+        self.check_and_click_by_xpath(f"Cannot rename alert [{alert}]", [
+            f'//tr[td[normalize-space(.)="{alert}"]]//a[contains(@class, "rename")]'
+        ])
+        if not self.test_status:
+            return False
+        self.fill_value('renamePopupInputTo', 'renamed-alert')
+        self.check_and_click_by_xpath("Cannot confirm the alert rename", [
+            '//button[@type="submit" and .//i[contains(@class, "fa-save")]]'
+        ])
+        if not self.test_status or not self.verify_success():
+            print("ERROR: Couldn't rename the alert")
+            return False
+        self.driver.refresh()
+        self.check_and_click_by_xpath("Click on Alerts", [Xpath.HREF_ALERTS])
+        if not self.test_status:
+            return False
+        row = self.find_element(By.XPATH,
+            '//a[contains(@class, "edit") and @href="/cib/live/alerts/renamed-alert/edit"]')
+        if not row:
+            print("ERROR: Couldn't find renamed-alert in the Alerts table")
+            return False
+        print("INFO: Successfully renamed the alert to renamed-alert")
+        return True
 
     def configuration_edit_alerts_alert_delete(self, alert):
         """Remove an alert from the Edit Configuration Alerts tab."""
@@ -962,13 +1126,75 @@ class HawkTestDriver:
         print(f"ERROR: Could not create location [{location}]")
         return False
 
+    def configuration_edit_constraints_location_update(self, location):
+        """Change the location score to 100 through the Constraints table editor."""
+        print(f"TEST: configuration_edit_constraints_location_update: Set {location} score to 100")
+        self.check_edit_conf()
+        self.check_and_click_by_xpath("Click on Constraints", [Xpath.HREF_CONSTRAINTS])
+        self.check_and_click_by_xpath(f"Cannot edit location [{location}]", [
+            f'//a[contains(@class, "edit") and @href="/cib/live/locations/{location}/edit"]'
+        ])
+        if not self.test_status:
+            return False
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                EC.element_to_be_clickable((By.NAME, 'submit')))
+            score = self.find_element(By.ID, 'simple-score')
+            if not score:
+                return False
+            score.clear()
+            score.send_keys('100')
+            score.send_keys(Keys.TAB)
+            self.check_and_click_by_xpath("Cannot apply the location score", [Xpath.RSC_OK_SUBMIT])
+            if not self.test_status or not self.verify_success():
+                return False
+            self.driver.refresh()
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                EC.element_to_be_clickable((By.NAME, 'submit')))
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                lambda driver: driver.find_element(By.ID, 'simple-score')
+                .get_attribute('value') == '100')
+        except TimeoutException:
+            print("ERROR: The location score 100 was not saved")
+            return False
+        print("INFO: Successfully changed the location score to 100")
+        return True
+
+    def configuration_edit_constraints_location_rename(self, location):
+        """Rename the location using the Constraints table A-button."""
+        print(f"TEST: configuration_edit_constraints_location_rename: Rename {location} to renamed-location")
+        self.check_edit_conf()
+        self.check_and_click_by_xpath("Click on Constraints", [Xpath.HREF_CONSTRAINTS])
+        self.check_and_click_by_xpath(f"Cannot rename location [{location}]", [
+            f'//tr[td[normalize-space(.)="{location}"]]//a[contains(@class, "rename")]'
+        ])
+        if not self.test_status:
+            return False
+        self.fill_value('renamePopupInputTo', 'renamed-location')
+        self.check_and_click_by_xpath("Cannot confirm the location rename", [
+            '//button[@type="submit" and .//i[contains(@class, "fa-save")]]'
+        ])
+        if not self.test_status or not self.verify_success():
+            return False
+        self.driver.refresh()
+        self.check_and_click_by_xpath("Click on Constraints", [Xpath.HREF_CONSTRAINTS])
+        if not self.test_status:
+            return False
+        elem = self.find_element(By.XPATH,
+            '//a[contains(@class, "edit") and @href="/cib/live/locations/renamed-location/edit"]')
+        if not elem:
+            print("ERROR: Couldn't find renamed-location in the Constraints table")
+            return False
+        print("INFO: Successfully renamed the location to renamed-location")
+        return True
+
     def configuration_edit_constraints_location_delete(self, location):
         """Remove a location from the Edit Configuration Constraints tab."""
         print(f"TEST: configuration_edit_constraints_location_delete: Remove Location: {location}")
         return self.remove_rsc(location, Xpath.HREF_CONSTRAINTS)
 
-    def configuration_constraints_colocation_add(self, colocation):
-        """Colocate cool_primitive and fencing-sbd in the Started role."""
+    def configuration_constraints_colocation_add(self, colocation, primitive):
+        """Colocate the primitive and fencing-sbd in the Started role."""
         print(f"TEST: configuration_constraints_colocation_add: Adding colocation [{colocation}]")
         self.driver.get(f'https://{self.addr}:{self.port}/cib/live/colocations/new')
         for name, value in [('colocation[id]', colocation), ('colocation[score]', 'INFINITY')]:
@@ -978,7 +1204,7 @@ class HawkTestDriver:
                 return False
             elem.clear()
             elem.send_keys(value)
-        for resource_id in ['cool_primitive', 'fencing-sbd']:
+        for resource_id in [primitive, 'fencing-sbd']:
             role = self.find_element(By.NAME, 'temp[value]')
             if not role:
                 print("ERROR: Couldn't find colocation resource role selector")
@@ -1008,8 +1234,8 @@ class HawkTestDriver:
         print(f"TEST: configuration_edit_constraints_colocation_delete: Remove Colocation: {colocation}")
         return self.remove_rsc(colocation, Xpath.HREF_CONSTRAINTS)
 
-    def configuration_constraints_order_add(self, order):
-        """Order cool_primitive before fencing-sbd using the Start action."""
+    def configuration_constraints_order_add(self, order, primitive):
+        """Order the primitive before fencing-sbd using the Start action."""
         print(f"TEST: configuration_constraints_order_add: Adding order [{order}]")
         self.driver.get(f'https://{self.addr}:{self.port}/cib/live/orders/new')
         for name, value in [('order[id]', order), ('order[score]', 'Mandatory')]:
@@ -1024,7 +1250,7 @@ class HawkTestDriver:
             print("ERROR: Couldn't find order symmetrical selector")
             return False
         Select(symmetrical).select_by_value('true')
-        for resource_id in ['cool_primitive', 'fencing-sbd']:
+        for resource_id in [primitive, 'fencing-sbd']:
             role = self.find_element(By.NAME, 'temp[value]')
             if not role:
                 print("ERROR: Couldn't find order resource action selector")
@@ -1053,6 +1279,74 @@ class HawkTestDriver:
         """Remove a order from the Edit Configuration Constraints tab."""
         print(f"TEST: configuration_edit_constraints_order_delete: Remove Order: {order}")
         return self.remove_rsc(order, Xpath.HREF_CONSTRAINTS)
+
+    def configuration_edit_resources_primitive_update(self, primitive):
+        """Edit a primitive from the Resources table and add utilization foo=bar."""
+        print(f"TEST: configuration_edit_resources_primitive_update: Add utilization foo=bar to {primitive}")
+        self.check_edit_conf()
+        self.check_and_click_by_xpath(f"Cannot edit primitive [{primitive}]", [
+            f'//a[contains(@class, "edit") and @href="/cib/live/primitives/{primitive}/edit"]'
+        ])
+        if not self.test_status:
+            return False
+        host = self.find_element(By.ID, 'kvgroup-resource_utilizations')
+        if not host:
+            print("ERROR: Couldn't find the primitive utilization control")
+            return False
+        loaded = self.driver.execute_async_script(
+            "const done = arguments[arguments.length - 1];"
+            "arguments[0].loaded.then(done);", host)
+        if not loaded:
+            print("ERROR: Couldn't load the primitive utilization")
+            return False
+        name = host.shadow_root.find_element(
+            By.CSS_SELECTOR, 'input[aria-label="Instance attribute name"]')
+        name.clear()
+        name.send_keys('foo')
+        host.shadow_root.find_element(By.CSS_SELECTOR, 'button[title="Add Attribute"]').click()
+        value = host.shadow_root.find_element(By.CSS_SELECTOR, 'input[aria-label="foo"]')
+        value.clear()
+        value.send_keys('bar')
+        self.check_and_click_by_xpath("Cannot apply the primitive utilization", [Xpath.RSC_OK_SUBMIT])
+        if not self.test_status or not self.verify_success():
+            print("ERROR: Couldn't update the primitive utilization")
+            return False
+        self.driver.refresh()
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                lambda driver: driver.find_element(By.ID, 'kvgroup-resource_utilizations')
+                .shadow_root.find_element(By.CSS_SELECTOR, 'input[aria-label="foo"]')
+                .get_attribute('value') == 'bar')
+        except TimeoutException:
+            print("ERROR: The primitive utilization foo=bar was not saved")
+            return False
+        print("INFO: Successfully saved primitive utilization foo=bar")
+        return True
+
+    def configuration_edit_resources_primitive_rename(self, primitive):
+        """Rename the stopped primitive using the Resources table Rename button."""
+        print(f"TEST: configuration_edit_resources_primitive_rename: Rename {primitive} to dummy_primitive")
+        self.check_edit_conf()
+        self.check_and_click_by_xpath(f"Cannot rename primitive [{primitive}]", [
+            f'//tr[td[normalize-space(.)="{primitive}"]]//a[contains(@class, "rename")]'
+        ])
+        if not self.test_status:
+            return False
+        self.fill_value('renamePopupInputTo', 'dummy_primitive')
+        self.check_and_click_by_xpath("Cannot confirm the primitive rename", [
+            '//button[@type="submit" and .//i[contains(@class, "fa-save")]]'
+        ])
+        if not self.test_status or not self.verify_success():
+            print("ERROR: Couldn't rename the primitive")
+            return False
+        self.driver.refresh()
+        elem = self.find_element(By.XPATH,
+            '//a[contains(@class, "edit") and @href="/cib/live/primitives/dummy_primitive/edit"]')
+        if not elem:
+            print("ERROR: Couldn't find dummy_primitive after renaming")
+            return False
+        print("INFO: Successfully renamed the primitive to dummy_primitive")
+        return True
 
     def configuration_edit_resources_primitive_delete(self, primitive):
         '''
@@ -1391,6 +1685,133 @@ class HawkTestDriver:
             return False
         print("INFO: Successfully removed node attribute foo")
         return True
+
+    def configuration_edit_fencing_level_add(self, ssh):
+        """Create a stopped fencing fixture and add a topology level for the current node."""
+        print("TEST: configuration_edit_fencing_level_add: Add fencing level 1")
+        node = ssh.get_cluster_conf_ssh_output('crm_node --name')
+        if not node:
+            return False
+        _, stdout, stderr = ssh.ssh.exec_command('cibadmin --query')
+        cib = stdout.read().decode()
+        if stdout.channel.recv_exit_status() != 0:
+            print(f"ERROR: Couldn't inspect the cluster: {stderr.read().decode()}")
+            return False
+        configuration = ET.fromstring(cib).find('configuration')
+        properties = {pair.get('name'): pair.get('value')
+                      for pair in configuration.findall('./crm_config/cluster_property_set/nvpair')}
+        if not any(properties.get(name, '').lower() in ('false', 'off', 'no', '0')
+                   for name in ('fencing-enabled', 'stonith-enabled')):
+            print("ERROR: This configuration-only test requires fencing to be disabled")
+            return False
+        if configuration.findall('./fencing-topology/fencing-level'):
+            print("ERROR: This test requires an empty fencing topology")
+            return False
+        if configuration.find('.//primitive[@id="topology-sbd"]') is not None:
+            print("ERROR: The topology-sbd test fixture already exists")
+            return False
+        _, stdout, stderr = ssh.ssh.exec_command(
+            'crm --force configure primitive topology-sbd stonith:fence_sbd meta target-role=Stopped')
+        if stdout.channel.recv_exit_status() != 0:
+            print(f"ERROR: Couldn't create the stopped fencing fixture: {stderr.read().decode()}")
+            return False
+        self.check_edit_conf()
+        self.check_and_click_by_xpath("Click on Fencing", [Xpath.HREF_FENCING])
+        self.check_and_click_by_xpath("Cannot open the fencing topology editor", [
+            '//a[@href="/cib/live/fencing/edit"]'
+        ])
+        if not self.test_status:
+            return False
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                EC.element_to_be_clickable((By.ID, 'fencing-add'))).click()
+            target = self.find_element(By.ID, 'fencing-0-target')
+            target.send_keys(node.strip())
+            index = self.find_element(By.ID, 'fencing-0-index')
+            index.clear()
+            index.send_keys('1')
+            devices = self.find_element(By.ID, 'fencing-0-devices')
+            devices.send_keys('topology-sbd')
+            self.check_and_click_by_xpath("Cannot apply the fencing topology", ['//*[@id="fencing-apply"]'])
+            if not self.test_status or not self.verify_success():
+                return False
+            self.driver.refresh()
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                EC.element_to_be_clickable((By.ID, 'fencing-add')))
+            if (self.find_element(By.ID, 'fencing-0-target').get_attribute('value') != node.strip()
+                    or self.find_element(By.ID, 'fencing-0-index').get_attribute('value') != '1'
+                    or self.find_element(By.ID, 'fencing-0-devices').get_attribute('value') != 'topology-sbd'):
+                print("ERROR: The fencing level was not saved correctly")
+                return False
+        except TimeoutException:
+            print("ERROR: Couldn't add the fencing level")
+            return False
+        print("INFO: Successfully added fencing level 1")
+        return True
+
+    def configuration_edit_fencing_level_update(self):
+        """Change the fencing topology level index from 1 to 2."""
+        print("TEST: configuration_edit_fencing_level_update: Change fencing level index to 2")
+        self.check_edit_conf()
+        self.check_and_click_by_xpath("Click on Fencing", [Xpath.HREF_FENCING])
+        self.check_and_click_by_xpath("Cannot open the fencing topology editor", [
+            '//a[@href="/cib/live/fencing/edit"]'
+        ])
+        if not self.test_status:
+            return False
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                EC.element_to_be_clickable((By.ID, 'fencing-add')))
+            index = self.find_element(By.ID, 'fencing-0-index')
+            if not index:
+                return False
+            index.clear()
+            index.send_keys('2')
+            self.check_and_click_by_xpath("Cannot update the fencing topology", ['//*[@id="fencing-apply"]'])
+            if not self.test_status or not self.verify_success():
+                return False
+            self.driver.refresh()
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                EC.element_to_be_clickable((By.ID, 'fencing-add')))
+            index = self.find_element(By.ID, 'fencing-0-index')
+            if not index or index.get_attribute('value') != '2':
+                print("ERROR: The fencing level index 2 was not saved")
+                return False
+        except TimeoutException:
+            print("ERROR: Couldn't update the fencing level")
+            return False
+        print("INFO: Successfully changed the fencing level index to 2")
+        return True
+
+    def configuration_edit_fencing_level_delete(self):
+        """Remove the topology level and its stopped fencing fixture."""
+        print("TEST: configuration_edit_fencing_level_delete: Remove fencing level and fixture")
+        self.check_edit_conf()
+        self.check_and_click_by_xpath("Click on Fencing", [Xpath.HREF_FENCING])
+        self.check_and_click_by_xpath("Cannot open the fencing topology editor", [
+            '//a[@href="/cib/live/fencing/edit"]'
+        ])
+        if not self.test_status:
+            return False
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                EC.element_to_be_clickable((By.ID, 'fencing-add')))
+            self.check_and_click_by_xpath("Cannot delete the fencing level", [
+                '//button[@aria-label="Delete level 1"]', Xpath.COMMIT_BTN_DANGER,
+                '//*[@id="fencing-apply"]'
+            ])
+            if not self.test_status or not self.verify_success():
+                return False
+            self.driver.refresh()
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                EC.element_to_be_clickable((By.ID, 'fencing-add')))
+            if self.driver.find_elements(By.CSS_SELECTOR, '#fencing-levels .fencing-level'):
+                print("ERROR: The fencing level was not removed")
+                return False
+        except TimeoutException:
+            print("ERROR: Couldn't remove the fencing level")
+            return False
+        return self.remove_rsc('topology-sbd')
 
     def configuration_edit_tabs_open(self):
         '''
