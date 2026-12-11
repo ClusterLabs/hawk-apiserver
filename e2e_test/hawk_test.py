@@ -95,7 +95,11 @@ def parse_args():
                         help='Run troubleshooting tests')
     parser.add_argument('--configuration', action='store_true',
                         help='Run configuration tests')
+    parser.add_argument('--batch', action='store_true',
+                        help='Run the batch monitoring group (requires --monitoring)')
     args = parser.parse_args()
+    if args.batch and not args.monitoring:
+        parser.error('--batch currently requires --monitoring')
     return args
 
 
@@ -106,20 +110,31 @@ def run_monitoring(args, browser, results, ssh, test_version):
     browser.test('monitoring_status_fencing_maintenance_enable', results)
     ssh.verify_fencing_in_maintenance(results)
     browser.test('monitoring_status_fencing_maintenance_disable', results)
+    browser.test('monitoring_status_node_utilization_add', results, ssh)
     browser.test('monitoring_status_node_details', results)
+    browser.test('monitoring_status_node_utilization_delete', results, ssh)
     browser.test('monitoring_status_node_state_clear', results)
     browser.test('monitoring_status_node_maintenance_enable', results)
     ssh.verify_node_maintenance(results)
     browser.test('monitoring_status_node_maintenance_disable', results)
-    browser.test('monitoring_dashboard_cluster_add', results, cluster)
-    browser.test('monitoring_dashboard_cluster_delete', results, cluster)
     browser.test('configuration_resources_primitive_add', results, primitive)
     ssh.verify_primitive(primitive, test_version, results)
     browser.test('monitoring_status_primitive_copy', results)
     browser.test('monitoring_status_primitive_rename', results)
+    browser.test('monitoring_status_node_recent_events', results, primitive)
     browser.test('monitoring_status_primitive_delete', results, 'dummy_primitive')
+    ssh.verify_primitive_removed('dummy_primitive', results)
     browser.test('monitoring_status_primitive_delete', results, primitive)
     ssh.verify_primitive_removed(primitive, results)
+    browser.test('monitoring_dashboard_cluster_add', results, cluster)
+    browser.test('monitoring_dashboard_cluster_delete', results, cluster)
+
+
+def run_monitoring_batch(args, browser, results, ssh, test_version):
+    """Run the batch maintenance tests, reviewing and applying each change."""
+    browser.test('monitoring_batch_status_fencing_maintenance_enable', results, ssh)
+    ssh.verify_fencing_in_maintenance(results)
+    browser.test('monitoring_batch_status_fencing_maintenance_disable', results, ssh)
 
 
 def run_troubleshooting(args, browser, results, ssh, test_version):
@@ -164,8 +179,8 @@ def run_configuration(args, browser, results, ssh, test_version):
     browser.test('configuration_edit_constraints_location_delete', results, 'renamed-location')
     browser.test('configuration_constraints_colocation_add', results, colocation, primitive)
     browser.test('configuration_edit_constraints_colocation_delete', results, colocation)
-    browser.test('configuration_edit_node_attribute_add', results, ssh)
-    browser.test('configuration_edit_node_attribute_delete', results, ssh)
+    browser.test('configuration_edit_node_utilization_add', results, ssh)
+    browser.test('configuration_edit_node_utilization_delete', results, ssh)
     browser.test('configuration_constraints_order_add', results, order, primitive)
     browser.test('configuration_edit_constraints_order_delete', results, order)
     browser.test('configuration_edit_resources_primitive_delete', results, primitive)
@@ -288,10 +303,16 @@ def main():
 
     selected_tests = set()
     if 'monitoring' in selected_groups:
-        selected_tests.update(name for name in results.my_tests
-                              if name.startswith(('monitoring_', 'verify_')))
-        selected_tests.discard('monitoring_status_node_fence')
-        selected_tests.add('configuration_resources_primitive_add')
+        if args.batch:
+            selected_tests.update(name for name in results.my_tests
+                                  if name.startswith('monitoring_batch_'))
+            selected_tests.add('verify_fencing_in_maintenance')
+        else:
+            selected_tests.update(name for name in results.my_tests
+                                  if name.startswith(('monitoring_', 'verify_'))
+                                  and not name.startswith(('monitoring_batch_', 'verify_batch_')))
+            selected_tests.discard('monitoring_status_node_fence')
+            selected_tests.add('configuration_resources_primitive_add')
     if 'troubleshooting' in selected_groups:
         selected_tests.update(name for name in results.my_tests
                               if name.startswith('troubleshooting_'))
@@ -303,11 +324,12 @@ def main():
         if name not in selected_tests:
             results.set_test_status(name, 'skipped')
 
-    runners = {'monitoring': run_monitoring,
+    runners = {'monitoring': run_monitoring_batch if args.batch else run_monitoring,
                'troubleshooting': run_troubleshooting,
                'configuration': run_configuration}
     for group in selected_groups:
-        print(f"Running {group} tests")
+        mode = "batch " if group == "monitoring" and args.batch else ""
+        print(f"Running {mode}{group} tests")
         runners[group](args, browser, results, ssh, test_version)
 
     # Save results if run with -r or --results
