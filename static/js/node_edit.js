@@ -59,3 +59,5 @@ function clickApplyButton() {
     });
   return;
 }
+
+if (window.hawkBatch) window.hawkBatch.start();

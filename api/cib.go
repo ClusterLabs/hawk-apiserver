@@ -912,7 +912,20 @@ func CloneNewHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func NodesEditHandler(w http.ResponseWriter, r *http.Request) {
-	const prefix = "/cib/live/nodes"
+	serveNodeEdit(w, r, GetCIBNodes)
+}
+
+func serveNodeEdit(w http.ResponseWriter, r *http.Request, read func() ([]Node, error)) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	base := "/cib/live"
+	if strings.HasPrefix(r.URL.Path, batchBase+"/") {
+		base = batchBase
+	}
+	prefix := base + "/nodes"
 
 	// Normalize (collapse //, removes trailing /)
 	cleanPath := path.Clean(r.URL.EscapedPath())
@@ -938,7 +951,7 @@ func NodesEditHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		nodes, err := GetCIBNodes()
+		nodes, err := read()
 		if err != nil {
 			http.Error(w, "[NodesEditHandler] Failed to get nodes in 'cibadmin -Ql': "+err.Error(), http.StatusInternalServerError)
 			return
@@ -983,13 +996,16 @@ func NodesEditHandler(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		renderTemplate(w, "node_edit", map[string]any{
-			"Title":        "Edit Node",
-			"NodeName":     thisNode.Uname,
-			"NodeID":       nodeID,
-			"AlertType":    alertType,
-			"AlertMessage": alertMsg,
-		})
+		data := map[string]any{
+			"Title": "Edit Node", "NodeName": thisNode.Uname, "NodeID": nodeID,
+			"AlertType": alertType, "AlertMessage": alertMsg, "CIBBase": base,
+		}
+		if base == batchBase {
+			data["BatchMode"] = true
+			data["BatchConfig"] = map[string]string{"base": batchBase, "api": batchAPI, "id": batchID}
+			data["NodeAPI"] = batchAPI + "/node"
+		}
+		renderTemplate(w, "node_edit", data)
 		return
 	}
 

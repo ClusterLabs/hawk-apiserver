@@ -523,209 +523,28 @@ func SubmitResourceUtilizations(w http.ResponseWriter, r *http.Request) {
 }
 
 func FetchNodeAttributes(w http.ResponseWriter, r *http.Request) {
-	var frontendNode struct {
-		NodeName string `json:"CibObject"`
-	}
-
-	if err := json.NewDecoder(r.Body).Decode(&frontendNode); err != nil {
-		http.Error(w, "Invalid request", http.StatusBadRequest)
-		log.Printf("[FetchNodeAttributes] JSON decode error: %v", err)
-	}
-
-	nodes, err := GetCIBNodes()
-	if err != nil {
-		http.Error(w, "Failed to get nodes in CRM XML status: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-
-	for _, node := range nodes {
-		if node.Uname == frontendNode.NodeName {
-			if err := json.NewEncoder(w).Encode(node.Attributes); err != nil {
-				log.Printf("Failed to encode data: %v", err)
-				http.Error(w, "Internal Server Error", http.StatusInternalServerError)
-				return
-			}
-			return
-		}
-	}
-
-	log.Printf("Failed to file node with id=%s: %v", frontendNode.NodeName, err)
-	http.Error(w, "Failed to file node", http.StatusInternalServerError)
+	serveNodeFields(w, r, "attributes", false, GetCIBNodes, func(node string, change crmsh.AttributeChange) error {
+		_, err := crmsh.NodeAttribute(crmOperationContext(r.Context()), node, change)
+		return err
+	})
 }
-
 func SubmitNodeAttributes(w http.ResponseWriter, r *http.Request) {
-	var frontendNode struct {
-		NodeName string   `json:"CibObject"`
-		Nvpairs  []Nvpair `json:"nvpair"`
-	}
-
-	if err := json.NewDecoder(r.Body).Decode(&frontendNode); err != nil {
-		http.Error(w, "Invalid request", http.StatusBadRequest)
-		log.Printf("[SubmitNodeAttibutes] JSON decode error: %v", err)
-	}
-
-	nodes, err := GetCIBNodes()
-	if err != nil {
-		http.Error(w, "Failed to get nodes in CRM XML status: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	var thisNode Node
-	thisNodeFound := false
-
-	for _, node := range nodes {
-		if node.Uname == frontendNode.NodeName {
-			thisNode = node
-			thisNodeFound = true
-		}
-	}
-
-	if thisNodeFound == false {
-		http.Error(w, "Failed to find the node "+frontendNode.NodeName, http.StatusInternalServerError)
-		log.Printf("[SubmitNodeAttibutes] failed to find node %s: %v", frontendNode.NodeName, err)
-		return
-	}
-
-	// 1. Remove attributes
-	for _, attributes := range thisNode.Attributes {
-		utilFound := false
-		for _, frontendNvpair := range frontendNode.Nvpairs {
-			if attributes.Name == frontendNvpair.Name {
-				utilFound = true
-				break
-			}
-		}
-		if utilFound == false {
-			_, err := crmsh.NodeAttribute(crmOperationContext(r.Context()), thisNode.Uname, crmsh.AttributeChange{Action: crmsh.AttributeDelete, Name: attributes.Name})
-			if err != nil {
-				http.Error(w, "Failed to set utilization", http.StatusInternalServerError)
-				log.Printf("[SubmitNodeAttibutes] 'crm node utilization set' error: %v", err)
-				return
-			}
-		}
-	}
-
-	// 2. Add + Update attributes
-	for _, frontendNvpair := range frontendNode.Nvpairs {
-		_, err := crmsh.NodeAttribute(crmOperationContext(r.Context()), thisNode.Uname, crmsh.AttributeChange{Action: crmsh.AttributeSet, Name: frontendNvpair.Name, Value: &frontendNvpair.Value})
-		if err != nil {
-			http.Error(w, "Failed to set utilization", http.StatusInternalServerError)
-			log.Printf("[SubmitNodeAttibutes] 'crm node utilization %s set' error: %v", thisNode.Uname, err)
-			return
-		}
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(""); err != nil {
-		log.Printf("Failed to encode data: %v", err)
-		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
-		return
-	}
+	serveNodeFields(w, r, "attributes", true, GetCIBNodes, func(node string, change crmsh.AttributeChange) error {
+		_, err := crmsh.NodeAttribute(crmOperationContext(r.Context()), node, change)
+		return err
+	})
 }
-
 func FetchNodeUtilizations(w http.ResponseWriter, r *http.Request) {
-	var frontendNode struct {
-		NodeName string `json:"CibObject"`
-	}
-
-	if err := json.NewDecoder(r.Body).Decode(&frontendNode); err != nil {
-		http.Error(w, "Invalid request", http.StatusBadRequest)
-		log.Printf("[FetchNodeUtilizations] JSON decode error: %v", err)
-	}
-
-	nodes, err := GetCIBNodes()
-	if err != nil {
-		http.Error(w, "Failed to get nodes in CRM XML status: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-
-	for _, node := range nodes {
-		if node.Uname == frontendNode.NodeName {
-			if err := json.NewEncoder(w).Encode(node.Utilizations); err != nil {
-				log.Printf("Failed to encode data: %v", err)
-				http.Error(w, "Internal Server Error", http.StatusInternalServerError)
-				return
-			}
-			return
-		}
-	}
-
-	log.Printf("Failed to find node %s: %v", frontendNode.NodeName, err)
-	http.Error(w, "Failed to find node", http.StatusInternalServerError)
+	serveNodeFields(w, r, "utilizations", false, GetCIBNodes, func(node string, change crmsh.AttributeChange) error {
+		_, err := crmsh.NodeUtilization(crmOperationContext(r.Context()), node, change)
+		return err
+	})
 }
-
 func SubmitNodeUtilizations(w http.ResponseWriter, r *http.Request) {
-	var frontendNode struct {
-		NodeName string   `json:"CibObject"`
-		Nvpairs  []Nvpair `json:"nvpair"`
-	}
-
-	if err := json.NewDecoder(r.Body).Decode(&frontendNode); err != nil {
-		http.Error(w, "Invalid request", http.StatusBadRequest)
-		log.Printf("[SubmitNodeUtilizations] JSON decode error: %v", err)
-	}
-
-	nodes, err := GetCIBNodes()
-	if err != nil {
-		http.Error(w, "Failed to get nodes in CRM XML status: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	var thisNode Node
-	thisNodeFound := false
-
-	for _, node := range nodes {
-		if node.Uname == frontendNode.NodeName {
-			thisNode = node
-			thisNodeFound = true
-		}
-	}
-
-	if thisNodeFound == false {
-		http.Error(w, "Failed to find the node "+frontendNode.NodeName, http.StatusInternalServerError)
-		log.Printf("[SubmitNodeUtilizations] failed to find node %s: %v", frontendNode.NodeName, err)
-		return
-	}
-
-	// 1. Remove utilizations
-	for _, utilization := range thisNode.Utilizations {
-		utilFound := false
-		for _, frontendNvpair := range frontendNode.Nvpairs {
-			if utilization.Name == frontendNvpair.Name {
-				utilFound = true
-				break
-			}
-		}
-		if utilFound == false {
-			_, err := crmsh.NodeUtilization(crmOperationContext(r.Context()), thisNode.Uname, crmsh.AttributeChange{Action: crmsh.AttributeDelete, Name: utilization.Name})
-			if err != nil {
-				http.Error(w, "Failed to set utilization", http.StatusInternalServerError)
-				log.Printf("[SubmitNodeUtilizations] 'crm node utilization set' error: %v", err)
-				return
-			}
-		}
-	}
-
-	// 2. Add + Update utilizations
-	for _, frontendNvpair := range frontendNode.Nvpairs {
-		_, err := crmsh.NodeUtilization(crmOperationContext(r.Context()), thisNode.Uname, crmsh.AttributeChange{Action: crmsh.AttributeSet, Name: frontendNvpair.Name, Value: &frontendNvpair.Value})
-		if err != nil {
-			http.Error(w, "Failed to set utilization", http.StatusInternalServerError)
-			log.Printf("[SubmitNodeUtilizations] 'crm node utilization %s set' error: %v", thisNode.Uname, err)
-			return
-		}
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(""); err != nil {
-		log.Printf("Failed to encode data: %v", err)
-		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
-		return
-	}
+	serveNodeFields(w, r, "utilizations", true, GetCIBNodes, func(node string, change crmsh.AttributeChange) error {
+		_, err := crmsh.NodeUtilization(crmOperationContext(r.Context()), node, change)
+		return err
+	})
 }
 
 // same as ContentAttr but w/o CibID
