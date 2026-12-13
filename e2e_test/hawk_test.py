@@ -131,10 +131,26 @@ def run_monitoring(args, browser, results, ssh, test_version):
 
 
 def run_monitoring_batch(args, browser, results, ssh, test_version):
-    """Run the batch maintenance tests, reviewing and applying each change."""
+    """Run batch monitoring tests, reviewing and applying each change."""
+    primitive = 'cool_primitive'
     browser.test('monitoring_batch_status_fencing_maintenance_enable', results, ssh)
     ssh.verify_fencing_in_maintenance(results)
     browser.test('monitoring_batch_status_fencing_maintenance_disable', results, ssh)
+    browser.test('monitoring_batch_status_node_utilization_add', results, ssh)
+    browser.test('monitoring_status_node_details', results)
+    browser.test('monitoring_batch_status_node_utilization_delete', results, ssh)
+    browser.test('monitoring_batch_status_node_maintenance_enable', results, ssh)
+    ssh.verify_node_maintenance(results)
+    browser.test('monitoring_batch_status_node_maintenance_disable', results, ssh)
+    browser.test('monitoring_batch_resources_primitive_add', results, primitive, ssh)
+    ssh.verify_primitive(primitive, test_version, results)
+    browser.test('monitoring_batch_status_primitive_copy', results, ssh)
+    browser.test('monitoring_batch_status_primitive_rename', results, ssh)
+    browser.test('monitoring_status_node_recent_events', results, primitive)
+    browser.test('monitoring_batch_status_primitive_delete', results, 'dummy_primitive', ssh)
+    ssh.verify_primitive_removed('dummy_primitive', results)
+    browser.test('monitoring_batch_status_primitive_delete', results, primitive, ssh)
+    ssh.verify_primitive_removed(primitive, results)
 
 
 def run_troubleshooting(args, browser, results, ssh, test_version):
@@ -307,6 +323,11 @@ def main():
             selected_tests.update(name for name in results.my_tests
                                   if name.startswith('monitoring_batch_'))
             selected_tests.add('verify_fencing_in_maintenance')
+            selected_tests.add('verify_node_maintenance')
+            selected_tests.add('verify_primitive')
+            selected_tests.add('verify_primitive_removed')
+            selected_tests.add('monitoring_status_node_details')
+            selected_tests.add('monitoring_status_node_recent_events')
         else:
             selected_tests.update(name for name in results.my_tests
                                   if name.startswith(('monitoring_', 'verify_'))
