@@ -369,6 +369,89 @@ class HawkTestDriver:
                 self.driver.save_screenshot(f'{testname}.png')
         self._close()
 
+    def _enter_batch_mode(self):
+        """Enter batch mode through the navbar switch."""
+        self.check_and_click_by_xpath("Cannot enter batch mode", [
+            '//a[@href="/cib/hacluster?init_cib=true"]'
+        ])
+        if not self.test_status:
+            return False
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                EC.element_to_be_clickable((By.ID, 'btn-show-batch')))
+        except TimeoutException:
+            print("ERROR: Batch mode did not open")
+            return False
+        return True
+
+    def _apply_batch_maintenance(self, ssh, enabled):
+        """Review maintenance in Show, apply it, and verify the live CIB."""
+        expected = 'true' if enabled else 'false'
+        self.check_and_click_by_xpath("Cannot show batch changes", ['//*[@id="btn-show-batch"]'])
+        if not self.test_status:
+            return False
+        stage = "loading the Show diff"
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                lambda driver: driver.find_element(By.CSS_SELECTOR, '.batch-show-dialog .batch-diff-data')
+                if 'maintenance=' + expected in driver.find_element(
+                    By.CSS_SELECTOR, '.batch-show-dialog .batch-diff-data').text else False)
+            self.check_and_click_by_xpath("Cannot close Show and apply the batch", [
+                '//div[contains(@class, "batch-show-dialog")]//button[contains(@class, "cancel")]',
+                '//*[@id="btn-apply-batch"]'
+            ])
+            if not self.test_status:
+                return False
+            stage = "confirming Apply in the dialog"
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                EC.element_to_be_clickable((By.XPATH,
+                    '//div[contains(@class, "modal-footer")]/button[contains(@class, "commit") and normalize-space(.)="Apply"]'))).click()
+            stage = "returning to the live cluster"
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                EC.url_contains('/cib/live'))
+
+            def live_maintenance_matches(driver):
+                _, stdout, stderr = ssh.ssh.exec_command('cibadmin --query')
+                cib = stdout.read().decode()
+                if stdout.channel.recv_exit_status() != 0:
+                    print(f"ERROR: Couldn't verify applied maintenance: {stderr.read().decode()}")
+                    return False
+                root = ET.fromstring(cib)
+                resource = root.find('.//configuration/resources//primitive[@id="fencing-sbd"]')
+                if resource is None:
+                    resource = root.find('.//configuration/resources//primitive[@id="stonith-sbd"]')
+                if resource is None:
+                    return False
+                pair = resource.find('./meta_attributes/nvpair[@name="maintenance"]')
+                value = pair.get('value', 'false').lower() if pair is not None else 'false'
+                return (value in ('true', 'on', 'yes', '1')) == enabled
+
+            stage = "verifying maintenance in the live CIB"
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(live_maintenance_matches)
+        except TimeoutException:
+            print(f"ERROR: Batch maintenance={expected} timed out while {stage}")
+            return False
+        print(f"INFO: Batch maintenance={expected} was applied to the live cluster")
+        return True
+
+    def monitoring_batch_status_fencing_maintenance_enable(self, ssh):
+        """Enable maintenance in batch mode, review Show and apply to live."""
+        print("TEST: monitoring_batch_status_fencing_maintenance_enable")
+        if not self._enter_batch_mode():
+            return False
+        if not self.monitoring_status_fencing_maintenance_enable():
+            return False
+        return self._apply_batch_maintenance(ssh, True)
+
+    def monitoring_batch_status_fencing_maintenance_disable(self, ssh):
+        """Disable maintenance in batch mode, review Show and apply to live."""
+        print("TEST: monitoring_batch_status_fencing_maintenance_disable")
+        if not self._enter_batch_mode():
+            return False
+        if not self.monitoring_status_fencing_maintenance_disable():
+            return False
+        return self._apply_batch_maintenance(ssh, False)
+
     def monitoring_status_fencing_maintenance_enable(self):
         '''
         Set FENCING/sbd in maintenance. Assumes fencing-sbd|stonith-sbd resource is the last one listed on the
@@ -405,6 +488,33 @@ class HawkTestDriver:
         print("ERROR: failed to reactive fencing-sbd|stonith-sbd from maintenance mode")
         return False
 
+    def _open_status_node_editor(self, ssh):
+        """Open the current node editor through the Status node operations menu."""
+        node = ssh.get_cluster_conf_ssh_output('crm_node --name')
+        if not node:
+            print("ERROR: Couldn't determine the current node name")
+            return False
+        self.check_and_click_by_xpath("Click on Nodes", [Xpath.HREF_NODES])
+        self.check_and_click_by_xpath("Cannot edit the current node from Status", [
+            f'//*[@id="nodes"]//tr[td[normalize-space(.)="{node.strip()}"]]//button[contains(@class, "dropdown-toggle")]',
+            f'//*[@id="nodes"]//tr[td[normalize-space(.)="{node.strip()}"]]//a[contains(@href, "/nodes/") and contains(@href, "/edit")]'
+        ])
+        return self.test_status
+
+    def monitoring_status_node_utilization_add(self, ssh):
+        """Open the current node from Status and add utilization foo=bar."""
+        print("TEST: monitoring_status_node_utilization_add: Add foo=bar to the current node")
+        if not self._open_status_node_editor(ssh):
+            return False
+        return self._node_utilization_add()
+
+    def monitoring_status_node_utilization_delete(self, ssh):
+        """Open the current node from Status and remove utilization foo."""
+        print("TEST: monitoring_status_node_utilization_delete: Remove foo from the current node")
+        if not self._open_status_node_editor(ssh):
+            return False
+        return self._node_utilization_delete()
+
     def monitoring_status_node_details(self):
         '''
         Checking details of first cluster node
@@ -415,10 +525,69 @@ class HawkTestDriver:
         self.click_on('Nodes')
         self.check_and_click_by_xpath("Click on Nodes", [Xpath.HREF_NODES])
         self.check_and_click_by_xpath("Could not find first node pull down menu", [Xpath.NODE_DETAILS])
+        if not self.test_status:
+            return False
+        utilization = self.find_element(By.XPATH,
+            '//*[@id="modal-popup" or @id="modal"]//tr['
+            '*[self::th or self::td][normalize-space(.)="foo"] and td[contains(., "bar")]]')
+        if not utilization:
+            print("ERROR: Node details do not contain utilization foo with value bar")
+            return False
         self.check_and_click_by_xpath("Could not find button to dismiss node details popup",
                                       [Xpath.DISMISS_MODAL])
         time.sleep(self.timeout_scale)
         return self.test_status
+
+    def monitoring_status_node_recent_events(self, primitive):
+        """Check all four resource operations in the node Recent events dialog."""
+        print(f"TEST: monitoring_status_node_recent_events: Check recent events for {primitive}")
+        self.check_and_click_by_xpath("Click on Nodes", [Xpath.HREF_NODES])
+        self.check_and_click_by_xpath("Cannot open node Recent events", [
+            '//*[@id="nodes"]//a[contains(@class, "events") and @title="Recent events"]'
+        ])
+        if not self.test_status:
+            return False
+        event = self.find_element(By.XPATH,
+            '//*[@id="modal-popup" or @id="modal"]//tr['
+            'td[2][normalize-space(.)="dummy_primitive"] and '
+            'td[3][normalize-space(.)="dummy_primitive_monitor_0"] and '
+            'td[5][starts-with(normalize-space(.), "stopped")] and '
+            'td[8]//i[contains(@class, "fa-check")]]')
+        if not event:
+            print("ERROR: Recent events do not show [dummy_primitive_monitor_0], stopped and complete")
+            return False
+        event = self.find_element(By.XPATH,
+            '//*[@id="modal-popup" or @id="modal"]//tr['
+            f'td[2][normalize-space(.)="{primitive}"] and '
+            f'td[3][normalize-space(.)="{primitive}_start_0"] and '
+            'td[5][starts-with(normalize-space(.), "started")] and '
+            'td[8]//i[contains(@class, "fa-check")]]')
+        if not event:
+            print(f"ERROR: Recent events do not show [{primitive}_start_0], started and complete")
+            return False
+        event = self.find_element(By.XPATH,
+            '//*[@id="modal-popup" or @id="modal"]//tr['
+            f'td[2][normalize-space(.)="{primitive}"] and '
+            f'td[3][normalize-space(.)="{primitive}_monitor_13000"] and '
+            'td[5][starts-with(normalize-space(.), "started")] and '
+            'td[8]//i[contains(@class, "fa-check")]]')
+        if not event:
+            print(f"ERROR: Recent events do not show [{primitive}_monitor_13000], started and complete")
+            return False
+        event = self.find_element(By.XPATH,
+            '//*[@id="modal-popup" or @id="modal"]//tr['
+            'td[2][normalize-space(.)="fencing-sbd"] and '
+            'td[3][normalize-space(.)="fencing-sbd_start_0"] and '
+            'td[5][starts-with(normalize-space(.), "started")] and '
+            'td[8]//i[contains(@class, "fa-check")]]')
+        if not event:
+            print("ERROR: Recent events do not show [fencing-sbd_start_0], started and complete")
+            return False
+        self.check_and_click_by_xpath("Cannot close Recent events", [Xpath.DISMISS_MODAL])
+        if not self.test_status:
+            return False
+        print("INFO: Recent events show all four expected operations, states and completion flags")
+        return True
 
     def monitoring_status_node_state_clear(self):
         '''
@@ -1855,9 +2024,9 @@ class HawkTestDriver:
         print("INFO: Successfully deleted dummy-target")
         return True
 
-    def configuration_edit_node_attribute_add(self, ssh):
+    def configuration_edit_node_utilization_add(self, ssh):
         """Edit the current node through Edit Configuration and add foo=bar."""
-        print("TEST: configuration_edit_node_attribute_add: Add foo=bar to the current node")
+        print("TEST: configuration_edit_node_utilization_add: Add foo=bar to the current node")
         node = ssh.get_cluster_conf_ssh_output('crm_node --name')
         if not node:
             print("ERROR: Couldn't determine the current node name")
@@ -1869,15 +2038,18 @@ class HawkTestDriver:
         ])
         if not self.test_status:
             return False
-        host = self.find_element(By.ID, 'kvgroup-node_attributes')
+        return self._node_utilization_add()
+
+    def _node_utilization_add(self):
+        host = self.find_element(By.ID, 'kvgroup-node_utilizations')
         if not host:
-            print("ERROR: Couldn't find the node attributes control")
+            print("ERROR: Couldn't find the node utilization control")
             return False
         loaded = self.driver.execute_async_script(
             "const done = arguments[arguments.length - 1];"
             "arguments[0].loaded.then(done);", host)
         if not loaded:
-            print("ERROR: Couldn't load the node attributes")
+            print("ERROR: Couldn't load the node utilization")
             return False
         name = host.shadow_root.find_element(
             By.CSS_SELECTOR, 'input[aria-label="Instance attribute name"]')
@@ -1887,25 +2059,25 @@ class HawkTestDriver:
         value = host.shadow_root.find_element(By.CSS_SELECTOR, 'input[aria-label="foo"]')
         value.clear()
         value.send_keys('bar')
-        self.check_and_click_by_xpath("Cannot apply the node attributes", [Xpath.RSC_OK_SUBMIT])
+        self.check_and_click_by_xpath("Cannot apply the node utilization", [Xpath.RSC_OK_SUBMIT])
         if not self.test_status or not self.verify_success():
-            print("ERROR: Couldn't update the node attributes")
+            print("ERROR: Couldn't update the node utilization")
             return False
         self.driver.refresh()
         try:
             WebDriverWait(self.driver, 60 * self.timeout_scale).until(
-                lambda driver: driver.find_element(By.ID, 'kvgroup-node_attributes')
+                lambda driver: driver.find_element(By.ID, 'kvgroup-node_utilizations')
                 .shadow_root.find_element(By.CSS_SELECTOR, 'input[aria-label="foo"]')
                 .get_attribute('value') == 'bar')
         except TimeoutException:
-            print("ERROR: The node attribute foo=bar was not saved")
+            print("ERROR: The node utilization foo=bar was not saved")
             return False
-        print("INFO: Successfully saved node attribute foo=bar")
+        print("INFO: Successfully saved node utilization foo=bar")
         return True
 
-    def configuration_edit_node_attribute_delete(self, ssh):
-        """Remove the foo attribute added by configuration_edit_node_attribute_add."""
-        print("TEST: configuration_edit_node_attribute_delete: Remove foo from the current node")
+    def configuration_edit_node_utilization_delete(self, ssh):
+        """Remove the foo utilization added by configuration_edit_node_utilization_add."""
+        print("TEST: configuration_edit_node_utilization_delete: Remove foo from the current node")
         node = ssh.get_cluster_conf_ssh_output('crm_node --name')
         if not node:
             print("ERROR: Couldn't determine the current node name")
@@ -1917,38 +2089,41 @@ class HawkTestDriver:
         ])
         if not self.test_status:
             return False
-        host = self.find_element(By.ID, 'kvgroup-node_attributes')
+        return self._node_utilization_delete()
+
+    def _node_utilization_delete(self):
+        host = self.find_element(By.ID, 'kvgroup-node_utilizations')
         if not host:
-            print("ERROR: Couldn't find the node attributes control")
+            print("ERROR: Couldn't find the node utilization control")
             return False
         loaded = self.driver.execute_async_script(
             "const done = arguments[arguments.length - 1];"
             "arguments[0].loaded.then(done);", host)
         if not loaded:
-            print("ERROR: Couldn't load the node attributes")
+            print("ERROR: Couldn't load the node utilization")
             return False
         value = host.shadow_root.find_element(By.CSS_SELECTOR, 'input[aria-label="foo"]')
         row = value.find_element(By.XPATH, './ancestor::div[contains(@class, "kvsection-row")]')
         row.find_element(By.CSS_SELECTOR, 'button[title="Remove Attribute"]').click()
-        self.check_and_click_by_xpath("Cannot apply the node attributes", [Xpath.RSC_OK_SUBMIT])
+        self.check_and_click_by_xpath("Cannot apply the node utilization", [Xpath.RSC_OK_SUBMIT])
         if not self.test_status or not self.verify_success():
-            print("ERROR: Couldn't remove the node attribute")
+            print("ERROR: Couldn't remove the node utilization")
             return False
         self.driver.refresh()
-        host = self.find_element(By.ID, 'kvgroup-node_attributes')
+        host = self.find_element(By.ID, 'kvgroup-node_utilizations')
         if not host:
-            print("ERROR: Couldn't find the node attributes control after reloading")
+            print("ERROR: Couldn't find the node utilization control after reloading")
             return False
         loaded = self.driver.execute_async_script(
             "const done = arguments[arguments.length - 1];"
             "arguments[0].loaded.then(done);", host)
         if not loaded:
-            print("ERROR: Couldn't reload the node attributes")
+            print("ERROR: Couldn't reload the node utilization")
             return False
         if host.shadow_root.find_elements(By.CSS_SELECTOR, 'input[aria-label="foo"]'):
-            print("ERROR: The node attribute foo was not removed")
+            print("ERROR: The node utilization foo was not removed")
             return False
-        print("INFO: Successfully removed node attribute foo")
+        print("INFO: Successfully removed node utilization foo")
         return True
 
     def configuration_edit_fencing_level_add(self, ssh):

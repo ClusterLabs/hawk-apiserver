@@ -33,13 +33,21 @@ jobs:
           path: hawk-examiner.tar
 
   test_hawk:
-    name: Test ${{ matrix.group }} on ${{ matrix.os.name }}
+    name: Test ${{ matrix.group.name }} on ${{ matrix.os.name }}
     runs-on: ubuntu-latest
     needs: build_examiner
     strategy:
       fail-fast: false
       matrix:
-        group: [monitoring, troubleshooting, configuration]
+        group:
+          - name: monitoring
+            args: --monitoring
+          - name: monitoring batch
+            args: --monitoring --batch
+          - name: troubleshooting
+            args: --troubleshooting
+          - name: configuration
+            args: --configuration
         os:
           - name: Tumbleweed
             distro: tumbleweed
@@ -102,9 +110,9 @@ jobs:
         run: |
           docker exec node1 crm configure primitive fencing-sbd ocf:pacemaker:Dummy
 
-      - name: Run the ${{ matrix.group }} functional tests
+      - name: Run the ${{ matrix.group.name }} functional tests
         run: |
-          docker run --rm hawk-examiner -H ${IP_NODE1} -I ${VIRTUAL_IP} -s linux --xvfb --${{ matrix.group }}
+          docker run --rm hawk-examiner -H ${IP_NODE1} -I ${VIRTUAL_IP} -s linux --xvfb ${{ matrix.group.args }}
 
       - name: Cleanup
         if: always()
