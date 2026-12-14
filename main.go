@@ -178,6 +178,7 @@ func main() {
 	mux.HandleFunc("/cib/live/clones/new/", authMiddleware(api.CloneNewHandler))
 	mux.HandleFunc("/cib/live/nodes", authMiddleware(api.NodesEditHandler))
 	mux.HandleFunc("/cib/live/nodes/", authMiddleware(api.NodesEditHandler))
+	mux.HandleFunc("/cib/hacluster/nodes/", authMiddleware(api.BatchNodeEditHandler))
 	mux.HandleFunc("/cib/live/config", authMiddleware(api.ConfigShowHandler))
 	mux.HandleFunc("/cib/live/config/", authMiddleware(api.ConfigShowHandler))
 	mux.HandleFunc("/cib/live/config.xml", authMiddleware(api.ConfigShowHandler))

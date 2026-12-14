@@ -384,9 +384,8 @@ class HawkTestDriver:
             return False
         return True
 
-    def _apply_batch_maintenance(self, ssh, enabled):
-        """Review maintenance in Show, apply it, and verify the live CIB."""
-        expected = 'true' if enabled else 'false'
+    def _review_and_apply_batch(self, expected_change):
+        """Check Show for the expected change and apply the batch through its dialog."""
         self.check_and_click_by_xpath("Cannot show batch changes", ['//*[@id="btn-show-batch"]'])
         if not self.test_status:
             return False
@@ -394,7 +393,7 @@ class HawkTestDriver:
         try:
             WebDriverWait(self.driver, 60 * self.timeout_scale).until(
                 lambda driver: driver.find_element(By.CSS_SELECTOR, '.batch-show-dialog .batch-diff-data')
-                if 'maintenance=' + expected in driver.find_element(
+                if expected_change in driver.find_element(
                     By.CSS_SELECTOR, '.batch-show-dialog .batch-diff-data').text else False)
             self.check_and_click_by_xpath("Cannot close Show and apply the batch", [
                 '//div[contains(@class, "batch-show-dialog")]//button[contains(@class, "cancel")]',
@@ -410,6 +409,17 @@ class HawkTestDriver:
             WebDriverWait(self.driver, 60 * self.timeout_scale).until(
                 EC.url_contains('/cib/live'))
 
+        except TimeoutException:
+            print(f"ERROR: Batch change [{expected_change}] timed out while {stage}")
+            return False
+        return True
+
+    def _apply_batch_maintenance(self, ssh, enabled):
+        """Review maintenance in Show, apply it, and verify the live CIB."""
+        expected = 'true' if enabled else 'false'
+        if not self._review_and_apply_batch('maintenance=' + expected):
+            return False
+        try:
             def live_maintenance_matches(driver):
                 _, stdout, stderr = ssh.ssh.exec_command('cibadmin --query')
                 cib = stdout.read().decode()
@@ -451,6 +461,198 @@ class HawkTestDriver:
         if not self.monitoring_status_fencing_maintenance_disable():
             return False
         return self._apply_batch_maintenance(ssh, False)
+
+    def _apply_batch_node_utilization(self, ssh, present):
+        """Apply the staged utilization change and verify it on the live node."""
+        if not self._review_and_apply_batch('foo=bar'):
+            return False
+        node = ssh.get_cluster_conf_ssh_output('crm_node --name')
+        if not node:
+            return False
+
+        def live_utilization_matches(driver):
+            _, stdout, stderr = ssh.ssh.exec_command('cibadmin --query')
+            cib = stdout.read().decode()
+            if stdout.channel.recv_exit_status() != 0:
+                print(f"ERROR: Couldn't verify applied utilization: {stderr.read().decode()}")
+                return False
+            root = ET.fromstring(cib)
+            current = next((item for item in root.findall('./configuration/nodes/node')
+                            if item.get('uname') == node.strip()), None)
+            if current is None:
+                return False
+            pair = current.find('./utilization/nvpair[@name="foo"]')
+            return pair is not None and pair.get('value') == 'bar' if present else pair is None
+
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(live_utilization_matches)
+        except TimeoutException:
+            print("ERROR: Batch utilization change was not applied to the live node")
+            return False
+        print("INFO: Batch utilization change was applied to the live node")
+        return True
+
+    def monitoring_batch_status_node_utilization_add(self, ssh):
+        """Add foo=bar to the node in batch mode, review Show and apply to live."""
+        print("TEST: monitoring_batch_status_node_utilization_add")
+        if not self._enter_batch_mode():
+            return False
+        if not self._open_status_node_editor(ssh):
+            return False
+        if not self.driver.current_url.split('?', 1)[0].endswith('/edit') or '/cib/hacluster/nodes/' not in self.driver.current_url:
+            print("ERROR: The batch node editor did not open")
+            return False
+        if not self.find_element(By.ID, 'btn-show-batch'):
+            print("ERROR: The node editor is not in batch mode")
+            return False
+        if not self._node_utilization_add():
+            return False
+        return self._apply_batch_node_utilization(ssh, True)
+
+    def monitoring_batch_status_node_utilization_delete(self, ssh):
+        """Remove foo in batch mode, review Show and apply to live."""
+        print("TEST: monitoring_batch_status_node_utilization_delete")
+        if not self._enter_batch_mode():
+            return False
+        if not self._open_status_node_editor(ssh):
+            return False
+        if not self.driver.current_url.split('?', 1)[0].endswith('/edit') or '/cib/hacluster/nodes/' not in self.driver.current_url:
+            print("ERROR: The batch node editor did not open")
+            return False
+        if not self.find_element(By.ID, 'btn-show-batch'):
+            print("ERROR: The node editor is not in batch mode")
+            return False
+        if not self._node_utilization_delete():
+            return False
+        return self._apply_batch_node_utilization(ssh, False)
+
+    def _apply_batch_node_maintenance(self, ssh, enabled):
+        """Review and apply node maintenance, then verify the live node configuration."""
+        expected = 'true' if enabled else 'false'
+        if not self._review_and_apply_batch('maintenance=' + expected):
+            return False
+        node = ssh.get_cluster_conf_ssh_output('crm_node --name')
+        if not node:
+            return False
+
+        def live_maintenance_matches(driver):
+            _, stdout, stderr = ssh.ssh.exec_command('cibadmin --query')
+            cib = stdout.read().decode()
+            if stdout.channel.recv_exit_status() != 0:
+                print(f"ERROR: Couldn't verify applied node maintenance: {stderr.read().decode()}")
+                return False
+            root = ET.fromstring(cib)
+            current = next((item for item in root.findall('./configuration/nodes/node')
+                            if item.get('uname') == node.strip()), None)
+            if current is None:
+                return False
+            pair = current.find('./instance_attributes/nvpair[@name="maintenance"]')
+            value = pair.get('value', 'false').lower() if pair is not None else 'false'
+            return (value in ('true', 'on', 'yes', '1')) == enabled
+
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(live_maintenance_matches)
+        except TimeoutException:
+            print(f"ERROR: Batch node maintenance={expected} was not applied to the live node")
+            return False
+        print(f"INFO: Batch node maintenance={expected} was applied to the live node")
+        return True
+
+    def monitoring_batch_status_node_maintenance_enable(self, ssh):
+        """Enable node maintenance in batch mode, review Show and apply to live."""
+        print("TEST: monitoring_batch_status_node_maintenance_enable")
+        if not self._enter_batch_mode():
+            return False
+        if not self.monitoring_status_node_maintenance_enable():
+            return False
+        return self._apply_batch_node_maintenance(ssh, True)
+
+    def monitoring_batch_status_node_maintenance_disable(self, ssh):
+        """Disable node maintenance in batch mode, review Show and apply to live."""
+        print("TEST: monitoring_batch_status_node_maintenance_disable")
+        if not self._enter_batch_mode():
+            return False
+        if not self.monitoring_status_node_maintenance_disable():
+            return False
+        return self._apply_batch_node_maintenance(ssh, False)
+
+    def _apply_batch_primitive(self, ssh, expected_change, primitive, present=True, previous=None):
+        """Review and apply a primitive change, then verify its IDs in the live CIB."""
+        if not self._review_and_apply_batch(expected_change):
+            return False
+
+        def live_primitive_matches(driver):
+            _, stdout, stderr = ssh.ssh.exec_command('cibadmin --query')
+            cib = stdout.read().decode()
+            if stdout.channel.recv_exit_status() != 0:
+                print(f"ERROR: Couldn't verify applied primitive: {stderr.read().decode()}")
+                return False
+            root = ET.fromstring(cib)
+            ids = {item.get('id') for item in root.findall('./configuration/resources//primitive')}
+            return ((primitive in ids) == present and (previous is None or previous not in ids))
+
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(live_primitive_matches)
+        except TimeoutException:
+            print(f"ERROR: Batch change for [{primitive}] was not applied to the live CIB")
+            return False
+        print(f"INFO: Batch change for [{primitive}] was applied to the live CIB")
+        return True
+
+    def monitoring_batch_resources_primitive_add(self, primitive, ssh):
+        """Create the primitive through Add Resource in batch mode and apply it."""
+        print(f"TEST: monitoring_batch_resources_primitive_add: Create {primitive}")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_resources_primitive_add(primitive):
+            return False
+        return self._apply_batch_primitive(ssh, '+primitive ' + primitive, primitive)
+
+    def monitoring_batch_status_primitive_copy(self, ssh):
+        """Copy cool_primitive to dum_primitive in batch mode and apply it."""
+        print("TEST: monitoring_batch_status_primitive_copy")
+        if not self._enter_batch_mode():
+            return False
+        if not self.monitoring_status_primitive_copy():
+            return False
+        return self._apply_batch_primitive(ssh, '+primitive dum_primitive', 'dum_primitive')
+
+    def monitoring_batch_status_primitive_rename(self, ssh):
+        """Stop and rename dum_primitive to dummy_primitive in batch mode and apply it."""
+        print("TEST: monitoring_batch_status_primitive_rename")
+        if not self._enter_batch_mode():
+            return False
+        if not self.monitoring_status_primitive_rename():
+            return False
+        return self._apply_batch_primitive(
+            ssh, '+primitive dummy_primitive', 'dummy_primitive', previous='dum_primitive')
+
+    def monitoring_batch_status_primitive_delete(self, primitive, ssh):
+        """Delete the named primitive from batch Status and apply the deletion."""
+        print(f"TEST: monitoring_batch_status_primitive_delete: Delete {primitive}")
+        if not self._enter_batch_mode():
+            return False
+        row_xpath = f'//*[@id="resources"]//tr[td[normalize-space(.)="{primitive}"]]'
+        row = self.find_element(By.XPATH, row_xpath)
+        if not row:
+            return False
+        if row.find_elements(By.CSS_SELECTOR, 'a.top i.fa-stop'):
+            self.check_and_click_by_xpath(f"Cannot stop [{primitive}] before batch deletion", [
+                row_xpath + '//a[contains(@class, "top") and .//i[contains(@class, "fa-stop")]]',
+                Xpath.COMMIT_BTN_DANGER
+            ])
+            if not self.test_status:
+                return False
+            try:
+                WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                    EC.presence_of_element_located((By.XPATH,
+                        row_xpath + '//a[contains(@class, "top")]//i[contains(@class, "fa-play")]')))
+            except TimeoutException:
+                print(f"ERROR: [{primitive}] did not stop in the shadow CIB")
+                return False
+        if not self.monitoring_status_primitive_delete(primitive):
+            return False
+        return self._apply_batch_primitive(ssh, '-primitive ' + primitive, primitive, present=False)
 
     def monitoring_status_fencing_maintenance_enable(self):
         '''
@@ -969,7 +1171,8 @@ class HawkTestDriver:
 
             # Second, click on Delete
             time.sleep(2) # wait the redirect finishes
-            delete_btn = self.find_element(By.XPATH, '//button[.//i[contains(@class, "fa-trash")]] | //a[.//i[contains(@class, "fa-trash")]]')
+            delete_btn = self.find_element(
+                By.CSS_SELECTOR, '#copy-rename-delete-container button[name="delete"]')
             if not delete_btn:
                 print("ERROR: Couldn't find Delete button")
                 return False

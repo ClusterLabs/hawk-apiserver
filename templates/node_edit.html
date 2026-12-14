@@ -1,4 +1,6 @@
 {{ define "content" }}
+{{ $cibBase := "/cib/live" }}{{ if .CIBBase }}{{ $cibBase = .CIBBase }}{{ end }}
+{{ $nodeAPI := "/api/cib/node" }}{{ if .NodeAPI }}{{ $nodeAPI = .NodeAPI }}{{ end }}
 <link rel="stylesheet" href="/static/css/primitive_edit.css">
 <link rel="stylesheet" href="/static/css/common.css">
 <script src="/static/js/XCSS.js"></script>
@@ -17,10 +19,17 @@
 <script src="/static/js/classes/XInputsKvGroup.js"></script>
 <script src="/static/js/classes/Primitive.js"></script>
 <script src="/static/js/classes/Span.js"></script>
+{{ if .BatchMode }}
+<script src="/static/js/classes/ConfirmActionPopup.js"></script>
+<link rel="stylesheet" href="/static/css/highlight.css">
+<script src="/static/js/vendor/highlight.js" defer></script>
+<script src="/static/js/batch.js" defer></script>
+{{ end }}
 <script src="/static/js/node_edit.js" defer></script>
 
 <div class="edit-layout">
   <div class="edit-left">
+    {{ if .BatchMode }}<div id="batch-notifications" role="status" aria-live="polite"></div>{{ end }}
 
     {{ if .AlertMessage }}
       <x-alert
@@ -55,8 +64,8 @@
             <x-inputs-kvgroup
               id="kvgroup-node_attributes"
               cib-object="{{ .NodeName }}"
-              options-api="/api/cib/node/attributes/fetch"
-              submit-api="/api/cib/node/attributes/submit">
+              options-api="{{ $nodeAPI }}/attributes/fetch"
+              submit-api="{{ $nodeAPI }}/attributes/submit">
             </x-inputs-kvgroup>
           </details>
 
@@ -65,15 +74,15 @@
             <x-inputs-kvgroup
               id="kvgroup-node_utilizations"
               cib-object="{{ .NodeName }}"
-              options-api="/api/cib/node/utilizations/fetch"
-              submit-api="/api/cib/node/utilizations/submit">
+              options-api="{{ $nodeAPI }}/utilizations/fetch"
+              submit-api="{{ $nodeAPI }}/utilizations/submit">
             </x-inputs-kvgroup>
           </details>
 
           <div style="margin-top: 20px; text-align: center;">
             <button id="apply-create-button" name="submit" class="btn btn-success" onclick="clickApplyButton(this)">Apply</button>
             <!-- I would rather expect `onclick="history.back()"` however old hawk forwards to /cib/live/config/edit -->
-            <a class="btn btn-white" href="/cib/live/config/edit">Back</a>
+            <a class="btn btn-white" href="{{ $cibBase }}/config/edit#nodes">Back</a>
           </div>
 
         </div>

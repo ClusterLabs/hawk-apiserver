@@ -178,6 +178,10 @@ func (b *batchBackend) api(w http.ResponseWriter, r *http.Request) {
 		methods["resource/"+section+"/fetch"] = "POST"
 		methods["resource/"+section+"/submit"] = "POST"
 	}
+	for _, section := range []string{"attributes", "utilizations"} {
+		methods["node/"+section+"/fetch"] = "POST"
+		methods["node/"+section+"/submit"] = "POST"
+	}
 	methods["resource/rename"] = "POST"
 	methods["resource/delete"] = "POST"
 	for _, kind := range configCollections {
@@ -210,6 +214,10 @@ func (b *batchBackend) api(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.HasPrefix(operation, "resource/") && operation != "resource/rename" && operation != "resource/delete" {
 		b.primitiveFields(w, r, ctx, operation)
+		return
+	}
+	if strings.HasPrefix(operation, "node/") {
+		b.nodeFields(w, r, ctx, operation)
 		return
 	}
 	if strings.HasPrefix(operation, "config/") {
