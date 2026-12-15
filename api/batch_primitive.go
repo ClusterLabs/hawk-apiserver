@@ -96,15 +96,19 @@ func (b *batchBackend) primitiveFields(w http.ResponseWriter, r *http.Request, c
 	}
 	var element string
 	var value any
+	empty := false
 	switch section {
 	case "params":
 		element = "instance_attributes"
 		value = input.InstanceAttributes
+		empty = len(input.InstanceAttributes.NVPairs) == 0
 	case "meta-attributes":
 		element = "meta_attributes"
 		value = input.MetaAttributes
+		empty = len(input.MetaAttributes.NVPairs) == 0
 	case "operations":
 		element = "operations"
+		empty = len(input.Operations) == 0
 		value = struct {
 			XMLName xml.Name    `xml:"operations"`
 			Ops     []Operation `xml:"op"`
@@ -112,6 +116,7 @@ func (b *batchBackend) primitiveFields(w http.ResponseWriter, r *http.Request, c
 	case "utilizations":
 		element = "utilization"
 		value = MetaAttribute{ID: id + "-utilization", NVPairs: input.NVPairs}
+		empty = len(input.NVPairs) == 0
 	}
 	// Give new entries stable IDs while retaining IDs supplied by the shared controls.
 	normalize := func(pairs []Nvpair) {
@@ -164,6 +169,43 @@ func (b *batchBackend) primitiveFields(w http.ResponseWriter, r *http.Request, c
 		batchError(w, 400, err)
 		return
 	}
+	if section == "operations" {
+		// The shared operation model does not include nested op_params. Live
+		// updates merge operations; retain those children when replacing them here.
+		var original struct {
+			Operations []struct {
+				ID    string `xml:"id,attr"`
+				Inner string `xml:",innerxml"`
+			} `xml:"operations>op"`
+		}
+		if err = xml.Unmarshal(raw, &original); err != nil {
+			batchError(w, 500, err)
+			return
+		}
+		type operationXML struct {
+			Operation
+			Inner string `xml:",innerxml"`
+		}
+		operations := make([]operationXML, 0, len(input.Operations))
+		for _, op := range input.Operations {
+			entry := operationXML{Operation: op}
+			for _, old := range original.Operations {
+				if old.ID == op.ID {
+					entry.Inner = old.Inner
+					break
+				}
+			}
+			operations = append(operations, entry)
+		}
+		data, err = xml.Marshal(struct {
+			XMLName xml.Name       `xml:"operations"`
+			Ops     []operationXML `xml:"op"`
+		}{Ops: operations})
+		if err != nil {
+			batchError(w, 500, err)
+			return
+		}
+	}
 	var inner strings.Builder
 	for _, child := range children.Items {
 		if child.XMLName.Local != element {
@@ -175,7 +217,9 @@ func (b *batchBackend) primitiveFields(w http.ResponseWriter, r *http.Request, c
 			inner.Write(encoded)
 		}
 	}
-	inner.Write(data)
+	if !empty {
+		inner.Write(data)
+	}
 	primitive.Inner = inner.String()
 	data, err = xml.Marshal(primitive)
 	if err != nil {
