@@ -96,10 +96,10 @@ def parse_args():
     parser.add_argument('--configuration', action='store_true',
                         help='Run configuration tests')
     parser.add_argument('--batch', action='store_true',
-                        help='Run monitoring or troubleshooting tests in batch mode')
+                        help='Run the selected test groups in batch mode')
     args = parser.parse_args()
-    if args.batch and not (args.monitoring or args.troubleshooting):
-        parser.error('--batch requires --monitoring or --troubleshooting')
+    if args.batch and not (args.monitoring or args.troubleshooting or args.configuration):
+        parser.error('--batch requires --monitoring, --troubleshooting or --configuration')
     return args
 
 
@@ -165,6 +165,20 @@ def run_troubleshooting_batch(args, browser, results, ssh, test_version):
     browser.test('troubleshooting_batch_command_log_open', results, ssh)
 
 
+def run_configuration_batch(args, browser, results, ssh, test_version):
+    """Run configuration tests in batch mode in dependency order."""
+    primitive = 'cool_primitive'
+    group = 'cool_group'
+    clone = 'cool_clone'
+    browser.test('configuration_batch_resources_primitive_add', results, primitive, ssh)
+    browser.test('configuration_batch_edit_resources_primitive_update', results, primitive, ssh)
+    browser.test('configuration_batch_edit_resources_primitive_rename', results, primitive, ssh)
+    browser.test('configuration_batch_resources_group_add', results, group, ssh)
+    browser.test('configuration_batch_edit_resources_group_delete', results, group, ssh)
+    browser.test('configuration_batch_resources_clone_add', results, clone, ssh)
+    browser.test('configuration_batch_edit_resources_clone_delete', results, clone, ssh)
+
+
 def run_configuration(args, browser, results, ssh, test_version):
     """Run configuration tests in dependency order."""
     primitive = 'cool_primitive'
@@ -178,7 +192,6 @@ def run_configuration(args, browser, results, ssh, test_version):
     browser.test('configuration_resources_primitive_add', results, primitive, 'Stopped')
     browser.test('configuration_edit_resources_primitive_update', results, primitive)
     browser.test('configuration_edit_resources_primitive_rename', results, primitive)
-    primitive = 'dummy_primitive'
     browser.test('configuration_resources_group_add', results, group)
     browser.test('configuration_edit_resources_group_delete', results, group)
     browser.test('configuration_resources_clone_add', results, clone)
@@ -198,6 +211,7 @@ def run_configuration(args, browser, results, ssh, test_version):
     browser.test('configuration_edit_constraints_location_update', results, location)
     browser.test('configuration_edit_constraints_location_rename', results, location)
     browser.test('configuration_edit_constraints_location_delete', results, 'renamed-location')
+    primitive = 'dummy_primitive'
     browser.test('configuration_constraints_colocation_add', results, colocation, primitive)
     browser.test('configuration_edit_constraints_colocation_delete', results, colocation)
     browser.test('configuration_edit_node_utilization_add', results, ssh)
@@ -347,18 +361,23 @@ def main():
                                   if name.startswith('troubleshooting_')
                                   and not name.startswith('troubleshooting_batch_'))
     if 'configuration' in selected_groups:
-        selected_tests.update(name for name in results.my_tests
-                              if name.startswith('configuration_'))
-        selected_tests.add('monitoring_status_node_fence')
+        if args.batch:
+            selected_tests.update(name for name in results.my_tests
+                                  if name.startswith('configuration_batch_'))
+        else:
+            selected_tests.update(name for name in results.my_tests
+                                  if name.startswith('configuration_')
+                                  and not name.startswith('configuration_batch_'))
+            selected_tests.add('monitoring_status_node_fence')
     for name in results.my_tests:
         if name not in selected_tests:
             results.set_test_status(name, 'skipped')
 
     runners = {'monitoring': run_monitoring_batch if args.batch else run_monitoring,
                'troubleshooting': run_troubleshooting_batch if args.batch else run_troubleshooting,
-               'configuration': run_configuration}
+               'configuration': run_configuration_batch if args.batch else run_configuration}
     for group in selected_groups:
-        mode = "batch " if group in ('monitoring', 'troubleshooting') and args.batch else ""
+        mode = "batch " if args.batch else ""
         print(f"Running {mode}{group} tests")
         runners[group](args, browser, results, ssh, test_version)
 
