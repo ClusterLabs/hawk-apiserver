@@ -17,11 +17,12 @@ async function loadCommands() {
         const entries = document.createDocumentFragment();
         for (const command of commands.slice().reverse()) {
             const newline = command.indexOf("\n");
+            const timestamp = /^# \d{4}-\d{2}-\d{2}T/.test(command) && newline >= 0;
             const pre = document.createElement("pre");
             const code = document.createElement("code");
             code.className = "crmsh";
-            code.title = newline < 0 ? command : command.slice(0, newline);
-            code.textContent = newline < 0 ? "" : command.slice(newline + 1);
+            if (timestamp) code.title = command.slice(2, newline);
+            code.textContent = timestamp ? command.slice(newline + 1) : command;
             pre.append(code);
             entries.append(pre);
         }

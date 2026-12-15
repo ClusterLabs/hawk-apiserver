@@ -96,10 +96,10 @@ def parse_args():
     parser.add_argument('--configuration', action='store_true',
                         help='Run configuration tests')
     parser.add_argument('--batch', action='store_true',
-                        help='Run the batch monitoring group (requires --monitoring)')
+                        help='Run monitoring or troubleshooting tests in batch mode')
     args = parser.parse_args()
-    if args.batch and not args.monitoring:
-        parser.error('--batch currently requires --monitoring')
+    if args.batch and not (args.monitoring or args.troubleshooting):
+        parser.error('--batch requires --monitoring or --troubleshooting')
     return args
 
 
@@ -158,6 +158,11 @@ def run_troubleshooting(args, browser, results, ssh, test_version):
     browser.test('troubleshooting_history_open', results)
     browser.test('troubleshooting_reports_generate', results)
     browser.test('troubleshooting_command_log_open', results)
+
+
+def run_troubleshooting_batch(args, browser, results, ssh, test_version):
+    """Check Command Log before and after discarding a batch change."""
+    browser.test('troubleshooting_batch_command_log_open', results, ssh)
 
 
 def run_configuration(args, browser, results, ssh, test_version):
@@ -335,8 +340,12 @@ def main():
             selected_tests.discard('monitoring_status_node_fence')
             selected_tests.add('configuration_resources_primitive_add')
     if 'troubleshooting' in selected_groups:
-        selected_tests.update(name for name in results.my_tests
-                              if name.startswith('troubleshooting_'))
+        if args.batch:
+            selected_tests.add('troubleshooting_batch_command_log_open')
+        else:
+            selected_tests.update(name for name in results.my_tests
+                                  if name.startswith('troubleshooting_')
+                                  and not name.startswith('troubleshooting_batch_'))
     if 'configuration' in selected_groups:
         selected_tests.update(name for name in results.my_tests
                               if name.startswith('configuration_'))
@@ -346,10 +355,10 @@ def main():
             results.set_test_status(name, 'skipped')
 
     runners = {'monitoring': run_monitoring_batch if args.batch else run_monitoring,
-               'troubleshooting': run_troubleshooting,
+               'troubleshooting': run_troubleshooting_batch if args.batch else run_troubleshooting,
                'configuration': run_configuration}
     for group in selected_groups:
-        mode = "batch " if group == "monitoring" and args.batch else ""
+        mode = "batch " if group in ('monitoring', 'troubleshooting') and args.batch else ""
         print(f"Running {mode}{group} tests")
         runners[group](args, browser, results, ssh, test_version)
 

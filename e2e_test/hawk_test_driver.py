@@ -971,6 +971,49 @@ class HawkTestDriver:
             return False
         return self.click_on('Command Log')
 
+    def troubleshooting_batch_command_log_open(self, ssh):
+        """Check that a discarded batch command is absent from the live log."""
+        print("TEST: troubleshooting_batch_command_log_open")
+        attribute = f'batch-log-test-{time.time_ns()}'
+        if not self._enter_batch_mode() or not self._open_status_node_editor(ssh):
+            return False
+        if not self._node_utilization_add(attribute, '123'):
+            return False
+        if not self.troubleshooting_command_log_open():
+            return False
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                lambda driver: '/cib/hacluster/commands' in driver.current_url
+                and driver.find_element(By.ID, 'commands').get_attribute('aria-busy') == 'false'
+                and attribute in driver.find_element(By.ID, 'commands').text)
+        except TimeoutException:
+            print("ERROR: The batch command was not found in Command Log")
+            return False
+        self.check_and_click_by_xpath("Cannot discard batch changes", [
+            '//*[@id="btn-discard-batch"]', Xpath.COMMIT_BTN_DANGER])
+        if not self.test_status:
+            return False
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                EC.url_contains('/cib/live'))
+        except TimeoutException:
+            print("ERROR: Discard did not return to live mode")
+            return False
+        if not self.troubleshooting_command_log_open():
+            return False
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                lambda driver: '/cib/live/commands' in driver.current_url
+                and driver.find_element(By.ID, 'commands').get_attribute('aria-busy') == 'false')
+        except TimeoutException:
+            print("ERROR: The live Command Log did not load")
+            return False
+        if attribute in self.driver.find_element(By.ID, 'commands').text:
+            print("ERROR: The discarded batch command remains in the live Command Log")
+            return False
+        print("INFO: The discarded batch command is absent from the live Command Log")
+        return True
+
     def configuration_resources_primitive_add(self, primitive, target_role="Started"):
         '''
         Add primitive resources
@@ -2243,7 +2286,7 @@ class HawkTestDriver:
             return False
         return self._node_utilization_add()
 
-    def _node_utilization_add(self):
+    def _node_utilization_add(self, attribute='foo', attribute_value='bar'):
         host = self.find_element(By.ID, 'kvgroup-node_utilizations')
         if not host:
             print("ERROR: Couldn't find the node utilization control")
@@ -2257,11 +2300,11 @@ class HawkTestDriver:
         name = host.shadow_root.find_element(
             By.CSS_SELECTOR, 'input[aria-label="Instance attribute name"]')
         name.clear()
-        name.send_keys('foo')
+        name.send_keys(attribute)
         host.shadow_root.find_element(By.CSS_SELECTOR, 'button[title="Add Attribute"]').click()
-        value = host.shadow_root.find_element(By.CSS_SELECTOR, 'input[aria-label="foo"]')
+        value = host.shadow_root.find_element(By.CSS_SELECTOR, f'input[aria-label="{attribute}"]')
         value.clear()
-        value.send_keys('bar')
+        value.send_keys(attribute_value)
         self.check_and_click_by_xpath("Cannot apply the node utilization", [Xpath.RSC_OK_SUBMIT])
         if not self.test_status or not self.verify_success():
             print("ERROR: Couldn't update the node utilization")
@@ -2270,12 +2313,12 @@ class HawkTestDriver:
         try:
             WebDriverWait(self.driver, 60 * self.timeout_scale).until(
                 lambda driver: driver.find_element(By.ID, 'kvgroup-node_utilizations')
-                .shadow_root.find_element(By.CSS_SELECTOR, 'input[aria-label="foo"]')
-                .get_attribute('value') == 'bar')
+                .shadow_root.find_element(By.CSS_SELECTOR, f'input[aria-label="{attribute}"]')
+                .get_attribute('value') == attribute_value)
         except TimeoutException:
-            print("ERROR: The node utilization foo=bar was not saved")
+            print(f"ERROR: The node utilization {attribute}={attribute_value} was not saved")
             return False
-        print("INFO: Successfully saved node utilization foo=bar")
+        print(f"INFO: Successfully saved node utilization {attribute}={attribute_value}")
         return True
 
     def configuration_edit_node_utilization_delete(self, ssh):
