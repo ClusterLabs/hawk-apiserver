@@ -31,7 +31,7 @@
     {{ if .BatchMode }}<div id="batch-notifications" role="status" aria-live="polite"></div>{{ end }}
     <x-alert id="group-alert" visible="false"></x-alert>
     <h2><i class="fas fa-users" aria-hidden="true"></i> {{ if .Editing }}Edit Group <span class="pull-right btn-group"><a href="{{ $cibBase }}/groups/new" class="btn btn-white"><i class="fa fa-plus"></i> Create</a><button type="button" name="rename" id="rename-group" class="btn btn-white" disabled><i class="fa fa-font"></i> Rename</button><button type="button" name="delete" id="delete-group" class="btn btn-white" disabled><i class="fa fa-trash"></i> Delete</button></span>{{ else }}Create Group{{ end }}</h2>
-    <form id="group-create-form" data-api-base="{{ $groupAPI }}" data-children-api="{{ $groupAPI }}/children{{ if not .BatchMode }}/fetch{{ end }}" class="primitive-create-panel" {{ if .Editing }}data-editing="true" data-group-id="{{ .GroupID }}"{{ end }}>
+    <form id="group-create-form" data-api-base="{{ $groupAPI }}" data-children-api="{{ $groupAPI }}/children{{ if not .BatchMode }}/fetch{{ end }}" class="primitive-create-panel" {{ if .Editing }}data-config-api="{{ if .BatchMode }}{{ .BatchConfig.api }}{{ else }}/api/cib{{ end }}/config" data-editing="true" data-group-id="{{ .GroupID }}"{{ end }}>
       <div class="form-section">
         <div class="kvsection-row kvsection-row-thin">
           <label for="input-group-id">Group ID</label>

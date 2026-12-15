@@ -182,6 +182,8 @@ func (b *batchBackend) api(w http.ResponseWriter, r *http.Request) {
 		methods["node/"+section+"/fetch"] = "POST"
 		methods["node/"+section+"/submit"] = "POST"
 	}
+	methods["group/fetch"] = "GET"
+	methods["group/update"] = "POST"
 	methods["resource/rename"] = "POST"
 	methods["resource/delete"] = "POST"
 	for _, kind := range configCollections {
@@ -553,6 +555,19 @@ func (b *batchBackend) api(w http.ResponseWriter, r *http.Request) {
 		}, func(ctx context.Context, name string, args []string, input string) ([]byte, error) {
 			return b.run(ctx, false, name, args, input)
 		}, batchBase)
+	case "group/fetch", "group/update":
+		run := func(ctx context.Context, name string, args []string, input string) ([]byte, error) {
+			return b.run(ctx, false, name, args, input)
+		}
+		if operation == "group/fetch" {
+			fetchGroupEdit(w, r.WithContext(ctx), run)
+			return
+		}
+		var group groupCreate
+		if !readBatchJSON(w, r, &group) {
+			return
+		}
+		saveGroupEdit(w, r.WithContext(ctx), group, run)
 	case "group/children":
 		var input struct{}
 		if !readBatchJSON(w, r, &input) {

@@ -133,7 +133,7 @@ func readGroupEdit(ctx context.Context, id string, run clusterConfigCommand) (gr
 }
 func GroupEditHandler(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
-	if len(parts) != 5 || parts[0] != "cib" || parts[1] != "live" || parts[2] != "groups" || parts[4] != "edit" {
+	if len(parts) != 5 || parts[0] != "cib" || (parts[1] != "live" && parts[1] != batchID) || parts[2] != "groups" || parts[3] == "" || parts[4] != "edit" {
 		resourceFallback(w, r)
 		return
 	}
@@ -142,7 +142,7 @@ func GroupEditHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", 405)
 		return
 	}
-	renderTemplate(w, "group_new", map[string]any{"Title": "Edit Group", "Editing": true, "GroupID": parts[3]})
+	renderGroupForm(w, "/cib/"+parts[1], parts[3])
 }
 func GroupFetchHandler(w http.ResponseWriter, r *http.Request) {
 	fetchGroupEdit(w, r, runClusterConfigCommand)
@@ -292,6 +292,10 @@ func updateGroupEdit(w http.ResponseWriter, r *http.Request, run clusterConfigCo
 		http.Error(w, "Invalid request", 400)
 		return
 	}
+	saveGroupEdit(w, r, request, run)
+}
+
+func saveGroupEdit(w http.ResponseWriter, r *http.Request, request groupCreate, run clusterConfigCommand) {
 	if err := validateGroup(request); err != nil {
 		http.Error(w, err.Error(), 400)
 		return

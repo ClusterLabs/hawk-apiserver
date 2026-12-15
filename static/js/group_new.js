@@ -144,7 +144,7 @@ async function initializeGroupForm() {
     try {
         let data = null;
         if (editingGroup) {
-            const response = await fetch(`/api/cib/group/fetch?id=${encodeURIComponent(currentGroupID)}`, { cache: "no-store" });
+            const response = await fetch(`${groupForm.dataset.apiBase}/fetch?id=${encodeURIComponent(currentGroupID)}`, { cache: "no-store" });
             if (!response.ok) throw new Error(await response.text() || "Unable to load group.");
             data = await response.json();
             const previous = document.getElementById("kvgroup-meta_attributes");
@@ -188,7 +188,7 @@ if (editingGroup) {
     groupForm.addEventListener("input", () => { groupDirty = true; });
     groupForm.addEventListener("change", () => { groupDirty = true; });
     groupForm.addEventListener("click", event => { if (event.target.closest("x-kvgroup button")) groupDirty = true; });
-    document.getElementById("rename-group").addEventListener("click", () => new RenamePopup(currentGroupID));
+    document.getElementById("rename-group").addEventListener("click", () => new RenamePopup(currentGroupID, `${groupForm.dataset.configApi}/rename?kind=resources`));
     document.getElementById("revert-group").addEventListener("click", () => discardGroupChanges(() => window.location.reload()));
     const back = groupForm.querySelector("a.back");
     back.addEventListener("click", event => { if (groupDirty) { event.preventDefault(); discardGroupChanges(() => { window.location.href = back.href; }); } });
@@ -196,10 +196,10 @@ if (editingGroup) {
         creatingGroup = true;
         updateGroupCreateButton();
         try {
-            const response = await fetch("/api/cib/resource/delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(currentGroupID) });
+            const response = await fetch(`${groupForm.dataset.configApi}/delete?kind=resources`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: currentGroupID }) });
             if (!response.ok) throw new Error(await response.text() || "Unable to delete group.");
             sessionStorage.setItem("configFlash", "Group deleted successfully");
-            window.location.href = "/cib/live/config/edit";
+            window.location.href = back.href;
         } catch (error) { showGroupFlash(error.message); creatingGroup = false; updateGroupCreateButton(); }
     }));
     const url = new URL(window.location.href);

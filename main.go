@@ -166,6 +166,7 @@ func main() {
 	mux.HandleFunc("/cib/hacluster/groups/new/", authMiddleware(api.GroupNewHandler))
 	mux.HandleFunc("/cib/live/groups/new", authMiddleware(api.GroupNewHandler))
 	mux.HandleFunc("/cib/live/groups/new/", authMiddleware(api.GroupNewHandler))
+	mux.HandleFunc("/cib/hacluster/groups/", authMiddleware(api.GroupEditHandler))
 	mux.HandleFunc("/cib/live/groups/", authMiddleware(api.GroupEditHandler))
 	mux.HandleFunc("/cib/live/primitives", authMiddleware(api.ResourceEditHandler))
 	mux.HandleFunc("/cib/hacluster/primitives/", authMiddleware(api.BatchPrimitiveEditHandler))
