@@ -519,10 +519,14 @@ func firstActionsByName(actions []Action) []Action {
 }
 
 func enrichCloneMetaAttributesWithCibValues(metadata *FullPrimitive_CrmResourceMetadata, cloneID string) error {
+	return enrichCloneMetaAttributesUsing(metadata, cloneID, loggedCIBAdmin(false))
+}
+
+func enrichCloneMetaAttributesUsing(metadata *FullPrimitive_CrmResourceMetadata, cloneID string, run cibadmin.Runner) error {
 	// Query the clone itself because meta_attributes is optional. Querying the
 	// child element directly makes cibadmin fail for valid clones without one.
 	queryXPath := fmt.Sprintf("/cib/configuration/resources/clone[@id='%s']", cloneID)
-	out, err := loggedCIBAdmin(false).QueryXPath(context.Background(), queryXPath)
+	out, err := run.QueryXPath(context.Background(), queryXPath)
 	if err != nil {
 		log.Printf("[enrichCloneMetaAttributesWithCibValues] cibadmin -Q error: %v", err)
 		return err
@@ -798,7 +802,27 @@ func servePrimitiveEdit(w http.ResponseWriter, r *http.Request, read func() ([]R
 }
 
 func CloneEditHandler(w http.ResponseWriter, r *http.Request) {
-	const prefix = "/cib/live/clones"
+	serveCloneEdit(w, r, func() (CIB, error) { cib, _, err := GetCIB(); return cib, err })
+}
+
+func BatchCloneEditHandler(w http.ResponseWriter, r *http.Request) {
+	batch.mu.Lock()
+	defer batch.mu.Unlock()
+	serveCloneEdit(w, r, func() (CIB, error) { cib, _, err := batch.readCIB(r.Context(), false); return cib, err })
+}
+
+func serveCloneEdit(w http.ResponseWriter, r *http.Request, read func() (CIB, error)) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "Method not allowed", 405)
+		return
+	}
+	base := "/cib/live"
+	api := "/api/cib"
+	if strings.HasPrefix(r.URL.Path, batchBase+"/") {
+		base = batchBase
+		api = batchAPI
+	}
+	prefix := base + "/clones"
 
 	// Normalize (collapse //, removes trailing /)
 	cleanPath := path.Clean(r.URL.EscapedPath())
@@ -824,7 +848,7 @@ func CloneEditHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		cib, _, err := GetCIB()
+		cib, err := read()
 		if err != nil {
 			http.Error(w, "[CloneEditHandler] Failed to get clones in 'cibadmin -Ql': "+err.Error(),
 				http.StatusInternalServerError)
@@ -868,13 +892,19 @@ func CloneEditHandler(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		renderTemplate(w, "clone_edit", map[string]any{
+		data := map[string]any{
+			"CIBBase": base, "CloneAPI": api + "/clone", "ConfigAPI": api + "/config",
 			"Title":         "Edit Clone",
 			"CloneID":       cloneID,
 			"ChildResource": childResource,
 			"AlertType":     alertType,
 			"AlertMessage":  alertMsg,
-		})
+		}
+		if base == batchBase {
+			data["BatchMode"] = true
+			data["BatchConfig"] = map[string]string{"base": batchBase, "api": batchAPI, "id": batchID}
+		}
+		renderTemplate(w, "clone_edit", data)
 		return
 	}
 

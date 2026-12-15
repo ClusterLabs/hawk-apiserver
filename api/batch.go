@@ -186,6 +186,8 @@ func (b *batchBackend) api(w http.ResponseWriter, r *http.Request) {
 	methods["group/update"] = "POST"
 	methods["resource/rename"] = "POST"
 	methods["resource/delete"] = "POST"
+	methods["clone/meta-attributes/fetch"] = "POST"
+	methods["clone/meta-attributes/submit"] = "POST"
 	for _, kind := range configCollections {
 		methods["config/list/"+kind] = "GET"
 	}
@@ -214,7 +216,7 @@ func (b *batchBackend) api(w http.ResponseWriter, r *http.Request) {
 		batchError(w, 409, fmt.Errorf("Batch session no longer exists. Enter batch mode again."))
 		return
 	}
-	if strings.HasPrefix(operation, "resource/") && operation != "resource/rename" && operation != "resource/delete" {
+	if (strings.HasPrefix(operation, "resource/") && operation != "resource/rename" && operation != "resource/delete") || strings.HasPrefix(operation, "clone/meta-attributes/") {
 		b.primitiveFields(w, r, ctx, operation)
 		return
 	}

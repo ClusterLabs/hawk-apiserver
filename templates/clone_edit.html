@@ -1,10 +1,18 @@
 
 {{ define "content" }}
+{{ if .BatchMode }}
+<script src="/static/js/classes/ConfirmActionPopup.js"></script>
+<link rel="stylesheet" href="/static/css/highlight.css">
+<script src="/static/js/vendor/highlight.js" defer></script>
+<script src="/static/js/batch.js" defer></script>
+{{ end }}
 <link rel="stylesheet" href="/static/css/primitive_edit.css">
 <link rel="stylesheet" href="/static/css/common.css">
 <script>
   window.resourceData = {
-    CloneID: "{{ .CloneID }}"
+    CloneID: "{{ .CloneID }}",
+    CIBBase: {{ .CIBBase }},
+    ConfigAPI: {{ .ConfigAPI }}
   };
 </script>
 <script src="/static/js/XCSS.js"></script>
@@ -34,12 +42,12 @@
     <div style="display: flex; justify-content: space-between; align-items: center;">
       <h2><i class="fas fa-copy"></i> Edit Clone: {{ .CloneID }}</h2>
       <div id="copy-rename-delete-container">
-        <button type="button" class="btn btn-white" name="copy" onclick="window.location.href='/cib/live/clones/new'">
+        <button type="button" class="btn btn-white" name="copy" onclick="window.location.href='{{ .CIBBase }}/clones/new'">
           <i class="fas fa-plus"></i> Create</button>
-        <button type="button" class="btn btn-white" name="rename" onclick="new RenamePopup(window.resourceData.CloneID)">
+        <button type="button" class="btn btn-white" name="rename" onclick="{{ if .BatchMode }}renameClone(){{ else }}new RenamePopup(window.resourceData.CloneID){{ end }}">
           <i class="fas fa-font"></i> Rename
         </button>
-        <button type="button" class="btn btn-white text-danger" name="delete" onclick="new DeletePopup(window.resourceData.CloneID)">
+        <button type="button" class="btn btn-white text-danger" name="delete" onclick="{{ if .BatchMode }}deleteClone(){{ else }}new DeletePopup(window.resourceData.CloneID){{ end }}">
           <i class="fas fa-trash"></i> Delete
         </button>
       </div>
@@ -67,15 +75,15 @@
           id="kvgroup-meta_attributes"
           name="meta_attributes"
           resource-id="{{ .CloneID }}"
-          options-api="/api/cib/clone/meta-attributes/fetch"
-          submit-api="/api/cib/clone/meta-attributes/submit">
+          options-api="{{ .CloneAPI }}/meta-attributes/fetch"
+          submit-api="{{ .CloneAPI }}/meta-attributes/submit">
         </x-kvgroup>
       </details>
 
       <div style="margin-top: 20px; text-align: center;">
         <button id="apply-create-button" name="submit" class="btn btn-success" onclick="clickApplyButton()">Apply</button>
         <!-- I would rather expect `onclick="history.back()"` however old hawk forwards to /cib/live/config/edit -->
-        <a class="btn btn-white" href="/cib/live/config/edit">Back</a>
+        <a class="btn btn-white" href="{{ .CIBBase }}/config/edit">Back</a>
       </div>
 
     </div>

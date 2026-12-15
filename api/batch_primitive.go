@@ -30,6 +30,19 @@ func (b *batchBackend) primitiveFields(w http.ResponseWriter, r *http.Request, c
 		return b.run(ctx, false, name, args, input)
 	}
 	section := strings.Split(operation, "/")[1]
+	clone := strings.HasPrefix(operation, "clone/")
+	if clone && strings.HasSuffix(operation, "/fetch") {
+		fetchCloneMetaAttributesUsing(w, r, func(id string) (FullPrimitive_CrmResourceMetadata, error) {
+			metadata := FullPrimitive_CrmResourceMetadata{MetaAttributes: GetCloneDefaults()}
+			if !primitiveID.MatchString(id) {
+				return metadata, fmt.Errorf("Invalid clone ID")
+			}
+			err := enrichCloneMetaAttributesUsing(&metadata, id, cibadmin.Runner(run))
+			return metadata, err
+		})
+		return
+	}
+
 	if strings.HasSuffix(operation, "/fetch") && section != "utilizations" {
 		read := func(id, agent string) (FullPrimitive_CrmResourceMetadata, error) {
 			return fetchFullPrimitiveUsing(id, agent, func(metadata *FullPrimitive_CrmResourceMetadata, id string) error {
@@ -67,7 +80,11 @@ func (b *batchBackend) primitiveFields(w http.ResponseWriter, r *http.Request, c
 		batchError(w, 400, fmt.Errorf("Invalid resource ID"))
 		return
 	}
-	xpath := "/cib/configuration/resources//primitive[@id='" + id + "']"
+	resourceType := "primitive"
+	if clone {
+		resourceType = "clone"
+	}
+	xpath := "/cib/configuration/resources//" + resourceType + "[@id='" + id + "']"
 	raw, err := cibadmin.Runner(run).QueryXPath(ctx, xpath)
 	if err != nil {
 		batchError(w, 404, err)
