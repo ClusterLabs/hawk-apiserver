@@ -238,7 +238,7 @@ func TestBatchLocationHeaderActionsStayScoped(t *testing.T) {
 		args            []string
 	}{
 		{"location/rename", `{"oldID":"location1","newID":"renamed"}`, []string{"-D", "plain", "configure", "rename", "location1", "renamed"}},
-		{"location/delete", `"location1"`, []string{"--force", "configure", "delete", "location1"}},
+		{"location/delete", `"location1"`, []string{"configure", "delete", "location1"}},
 	} {
 		*calls = nil
 		response := batchTestRequest(backend, "POST", tt.operation, tt.body)

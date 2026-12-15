@@ -206,12 +206,15 @@ func TestBatchConfigOverviewIsolation(t *testing.T) {
 	}
 	response := batchTestRequest(backend, "POST", "config/rename?kind=resources", `{"oldID":"grp","newID":"new-group"}`)
 	require.Equal(t, 200, response.Code, response.Body.String())
+	response = batchTestRequest(backend, "POST", "config/delete?kind=resources", `{"id":"grp"}`)
+	require.Equal(t, 200, response.Code, response.Body.String())
+	require.Equal(t, []string{"configure", "delete", "grp"}, (*calls)[len(*calls)-1].args)
 	response = batchTestRequest(backend, "POST", "config/delete?kind=alerts", `{"id":"alert1"}`)
 	require.Equal(t, 200, response.Code, response.Body.String())
 	for _, call := range *calls {
 		require.False(t, call.live, "Every table request and mutation must stay in the shadow CIB")
 	}
-	require.Equal(t, []string{"--force", "configure", "delete", "alert1"}, (*calls)[len(*calls)-1].args)
+	require.Equal(t, []string{"configure", "delete", "alert1"}, (*calls)[len(*calls)-1].args)
 	require.NotContains(t, fmt.Sprint(*calls), "crm_simulate", "Table reads must not run simulation")
 	backend.exists = func() (bool, error) { return false, nil }
 	response = batchTestRequest(backend, "GET", "config/list/resources", "")

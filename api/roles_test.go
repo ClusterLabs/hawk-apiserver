@@ -137,7 +137,7 @@ func TestBatchRolesListAndDelete(t *testing.T) {
 	require.Equal(t, 200, response.Code, response.Body.String())
 	last := (*calls)[len(*calls)-1]
 	require.Equal(t, "crm", last.name)
-	require.Equal(t, []string{"--force", "configure", "delete", "a-role"}, last.args)
+	require.Equal(t, []string{"configure", "delete", "a-role"}, last.args)
 	for _, call := range *calls {
 		require.False(t, call.live)
 	}

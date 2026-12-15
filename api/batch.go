@@ -57,6 +57,15 @@ func runBatchCommand(ctx context.Context, live bool, name string, args []string,
 	return batchTarget.Run(ctx, live, name, args, input, recordClusterCommand)
 }
 
+// runConfigCommand keeps forced deletion's stop-and-wait workflow out of the
+// shadow CIB, where no cluster controller executes resource transitions.
+func (b *batchBackend) runConfigCommand(ctx context.Context, name string, args []string, input string) ([]byte, error) {
+	if name == "crm" && len(args) >= 3 && args[0] == "--force" && args[1] == "configure" && args[2] == "delete" {
+		args = args[1:]
+	}
+	return b.run(ctx, false, name, args, input)
+}
+
 type batchState struct {
 	Details   ClusterDetails `json:"details"`
 	CRM       CrmStatus      `json:"crm"`
@@ -231,7 +240,7 @@ func (b *batchBackend) api(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(operation, "config/list/") {
 			serveConfigRows(w, r, ctx, strings.TrimPrefix(operation, "config/list/"), run)
 		} else {
-			configAction(w, r, ctx, operation == "config/rename", run)
+			configAction(w, r, ctx, operation == "config/rename", b.runConfigCommand)
 		}
 		return
 	}
@@ -353,13 +362,9 @@ func (b *batchBackend) api(w http.ResponseWriter, r *http.Request) {
 			return b.run(ctx, false, name, args, input)
 		})
 	case "acl/users/delete":
-		deleteACLRecord(w, r, func(ctx context.Context, name string, args []string, input string) ([]byte, error) {
-			return b.run(ctx, false, name, args, input)
-		}, true)
+		deleteACLRecord(w, r, b.runConfigCommand, true)
 	case "acl/roles/delete":
-		deleteACLRole(w, r, func(ctx context.Context, name string, args []string, input string) ([]byte, error) {
-			return b.run(ctx, false, name, args, input)
-		})
+		deleteACLRole(w, r, b.runConfigCommand)
 	case "cluster/config/options", "cluster/config/update":
 		clusterConfigAPI(w, r, func(ctx context.Context, name string, args []string, input string) ([]byte, error) {
 			return b.run(ctx, false, name, args, input)
@@ -500,9 +505,7 @@ func (b *batchBackend) api(w http.ResponseWriter, r *http.Request) {
 		} else if strings.HasPrefix(operation, "order/") {
 			action = orderAction
 		}
-		status, err := action(ctx, id, newID, func(ctx context.Context, name string, args []string, input string) ([]byte, error) {
-			return b.run(ctx, false, name, args, input)
-		})
+		status, err := action(ctx, id, newID, b.runConfigCommand)
 		if err != nil {
 			batchError(w, status, err)
 			return

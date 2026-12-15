@@ -168,7 +168,7 @@ func TestBatchAlertEditOperationsStayScoped(t *testing.T) {
 		args            []string
 	}{
 		{"alert/rename", `{"oldID":"notify","newID":"renamed"}`, []string{"-D", "plain", "configure", "rename", "notify", "renamed"}},
-		{"alert/delete", `"notify"`, []string{"--force", "configure", "delete", "notify"}},
+		{"alert/delete", `"notify"`, []string{"configure", "delete", "notify"}},
 	} {
 		*calls = nil
 		response = batchTestRequest(backend, "POST", tt.operation, tt.body)
