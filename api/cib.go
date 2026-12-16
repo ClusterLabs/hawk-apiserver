@@ -1208,16 +1208,35 @@ func PrimitiveUpdateHandler(w http.ResponseWriter, r *http.Request) {
 
 	log.Printf("Updating resource %s with fields: %+v\n", frontendPrimitive.ID, frontendPrimitive)
 
-	// 1. Query current XML
-	queryXPath := fmt.Sprintf("//primitive[@id='%s']", frontendPrimitive.ID)
-	out, err := loggedCIBAdmin(false).QueryXPath(context.Background(), queryXPath)
-	if err != nil {
-		http.Error(w, "Failed to query primitive XML", http.StatusInternalServerError)
-		log.Printf("[PrimitiveUpdateHandler] cibadmin -Q error: %v", err)
+	if !primitiveID.MatchString(frontendPrimitive.ID) {
+		http.Error(w, "Invalid primitive ID", http.StatusBadRequest)
 		return
 	}
 
-	// 2. Unmarshal to struct
+	// Query the configuration successfully before distinguishing a missing
+	// primitive from a CIB access failure.
+	document, _, err := readConfigTree(r.Context(), clusterConfigCommand(loggedCIBAdmin(false)))
+	if err != nil {
+		http.Error(w, "Failed to query CIB configuration", http.StatusInternalServerError)
+		log.Printf("[PrimitiveUpdateHandler] CIB query error: %v", err)
+		return
+	}
+	var resource configXMLNode
+	for _, node := range configObjects(document.child("configuration"), "resources") {
+		if node.XMLName.Local == "primitive" && node.attr("id") == frontendPrimitive.ID {
+			resource = node
+			break
+		}
+	}
+	if resource.XMLName.Local == "" {
+		http.Error(w, "Primitive not found", http.StatusNotFound)
+		return
+	}
+	out, err := xml.Marshal(resource)
+	if err != nil {
+		http.Error(w, "Failed to encode primitive XML", http.StatusInternalServerError)
+		return
+	}
 	var cibPrimitive Primitive
 	if err := xml.Unmarshal(out, &cibPrimitive); err != nil {
 		http.Error(w, "Failed to parse primitive XML", http.StatusInternalServerError)
