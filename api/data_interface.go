@@ -526,24 +526,26 @@ func FetchNodeAttributes(w http.ResponseWriter, r *http.Request) {
 	serveNodeFields(w, r, "attributes", false, GetCIBNodes, func(node string, change crmsh.AttributeChange) error {
 		_, err := crmsh.NodeAttribute(crmOperationContext(r.Context()), node, change)
 		return err
-	})
+	}, nil)
 }
 func SubmitNodeAttributes(w http.ResponseWriter, r *http.Request) {
 	serveNodeFields(w, r, "attributes", true, GetCIBNodes, func(node string, change crmsh.AttributeChange) error {
 		_, err := crmsh.NodeAttribute(crmOperationContext(r.Context()), node, change)
 		return err
-	})
+	}, nil)
 }
 func FetchNodeUtilizations(w http.ResponseWriter, r *http.Request) {
 	serveNodeFields(w, r, "utilizations", false, GetCIBNodes, func(node string, change crmsh.AttributeChange) error {
 		_, err := crmsh.NodeUtilization(crmOperationContext(r.Context()), node, change)
 		return err
-	})
+	}, nil)
 }
 func SubmitNodeUtilizations(w http.ResponseWriter, r *http.Request) {
 	serveNodeFields(w, r, "utilizations", true, GetCIBNodes, func(node string, change crmsh.AttributeChange) error {
 		_, err := crmsh.NodeUtilization(crmOperationContext(r.Context()), node, change)
 		return err
+	}, func(id string) error {
+		return removeNodeUtilization(r.Context(), loggedCIBAdmin(false), id)
 	})
 }
 

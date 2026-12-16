@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/ClusterLabs/hawk-apiserver/internal/cibadmin"
 	"github.com/ClusterLabs/hawk-apiserver/internal/crmsh"
 )
 
@@ -21,7 +22,7 @@ func BatchNodeEditHandler(w http.ResponseWriter, r *http.Request) {
 
 // Both editors replace only the requested section, preserving all other node fields.
 func serveNodeFields(w http.ResponseWriter, r *http.Request, section string, submit bool,
-	read func() ([]Node, error), change func(string, crmsh.AttributeChange) error) {
+	read func() ([]Node, error), change func(string, crmsh.AttributeChange) error, removeUtilization func(string) error) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -67,6 +68,13 @@ func serveNodeFields(w http.ResponseWriter, r *http.Request, section string, sub
 		}
 		names[pair.Name] = true
 	}
+	if section == "utilizations" && len(input.Pairs) == 0 && len(pairs) > 0 {
+		if err := removeUtilization(node.ID); err != nil {
+			batchError(w, 500, err)
+			return
+		}
+		pairs = nil
+	}
 	for _, pair := range pairs {
 		if !names[pair.Name] {
 			if err := change(node.Uname, crmsh.AttributeChange{Action: crmsh.AttributeDelete, Name: pair.Name}); err != nil {
@@ -101,5 +109,15 @@ func (b *batchBackend) nodeFields(w http.ResponseWriter, r *http.Request, ctx co
 		}
 		_, err := b.crmshRunner(false).Execute(ctx, args, "")
 		return err
+	}, func(id string) error {
+		return removeNodeUtilization(ctx, b.cibAdmin(false), id)
 	})
+}
+
+func removeNodeUtilization(ctx context.Context, run cibadmin.Runner, id string) error {
+	if id == "" || strings.ContainsAny(id, "'\r\n\x00") {
+		return fmt.Errorf("Invalid node ID")
+	}
+	_, err := run.DeleteXPath(ctx, "/cib/configuration/nodes/node[@id='"+id+"']/utilization")
+	return err
 }
