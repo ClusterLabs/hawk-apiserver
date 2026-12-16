@@ -277,7 +277,8 @@ function getCrmResource(resourceID, crmResources, crmClones, nodeName){
             return crmResource;
     }
     for(const crmClone of crmClones ?? []) {
-        for(const crmResource of crmClone.Resources ?? []) {
+        const members = [...(crmClone.Resources ?? []), ...(crmClone.Groups ?? []).flatMap(group => group.Resources ?? [])];
+        for(const crmResource of members) {
             if (crmResource.ID == resourceID &&
                 crmResource.Nodes?.some(node => node.Name == nodeName)) {
                 return crmResource;
@@ -424,7 +425,7 @@ function generateResourceRow(role, targetRole, name, location, type, active, mai
     }
 
     const btnGroup = generateResourceBtnGroup(role, targetRole, isClone, name, type, active
-        , isMaintenance, !isUnmanaged, nodeNames, constraintsExist, cibResource, groupMembers ? "group" : "primitive");
+        , isMaintenance, !isUnmanaged, nodeNames, constraintsExist, cibResource, groupMembers && !isClone ? "group" : "primitive");
     const detailRowID = String(++resourceDetailRowID);
     let detailRowContent;
     if (groupMembers) {
@@ -484,7 +485,7 @@ function generateResourceRow(role, targetRole, name, location, type, active, mai
         : "glyphicon glyphicon-plus icon-plus";
 
     const typeCell = groupMembers
-        ? `Group (${groupMembers.length})`
+        ? `Group (${groupMembers.length})${isClone ? ' (Clone)' : ''}`
         : `<a onclick='new RAInfoPopup("${isClone ? cloneResourceID : name}", "${type}")' data-toggle="modal" data-target="#modal-lg">${type}</a>${isClone ? ' (Clone)' : ''}`;
     const topRow = `
     <tr class="resource-row" data-resource-id="${name}" data-detail-row-id="${detailRowID}">
@@ -536,11 +537,21 @@ function populateResourcesTab(crmResources, clones, nodeNames, cibResources, gro
         });
     }
     for (const clone of clones ?? []) {
+        const groups = clone.Groups ?? [];
+        const members = groups.flatMap(group => group.Resources ?? []);
+        const metadata = getCibResource(clone.ID, cibResources);
+        const targetRole = (metadata.MetaAttributes || []).find(pair => pair.name === "target-role")?.value || clone.TargetRole || (clone.Disabled ? "Stopped" : "");
+        const active = members.some(member => member.Active);
         resourceRows.push({
             name: clone.ID,
-            resource: clone.Resources[0],
-            isClone: (clone.Resources ?? []).length > 0,
-            cloneResources: clone.Resources
+            resource: groups.length ? {
+                ID: clone.ID, ResourceAgent: "Group", Role: active ? "Started" : "Stopped",
+                TargetRole: targetRole, Active: active, Maintenance: clone.Maintenance,
+                Managed: clone.Managed, Nodes: members.flatMap(member => member.Nodes ?? [])
+            } : clone.Resources?.[0],
+            isClone: true,
+            cloneResources: clone.Resources ?? [],
+            groupMembers: groups.length ? members : null
         });
     }
 
@@ -561,7 +572,7 @@ function populateResourcesTab(crmResources, clones, nodeNames, cibResources, gro
 
         let location = [];
         let resourceTargetRole = resource.TargetRole || "";
-        if (isClone) {
+        if (isClone && !groupMembers) {
             for (const cloneResource of cloneResources) {
                 let bold = false;
                 if (!isPromotedRole(resourceTargetRole)) {

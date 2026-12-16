@@ -195,3 +195,27 @@ func TestBatchClusterConfigurationPage(t *testing.T) {
 		require.NotContains(t, html, `options-api="/api/cib/cluster/config`)
 	}
 }
+
+func TestExistingAdvancedFencingPropertiesAreEditable(t *testing.T) {
+	for _, name := range []string{"fencing-enabled", "stonith-enabled"} {
+		t.Run(name, func(t *testing.T) {
+			run := func(ctx context.Context, command string, args []string, input string) ([]byte, error) {
+				if command == "crm_attribute" {
+					return []byte(`<resource-agent><parameters><parameter name="` + name + `" advanced="1"><content type="boolean" default="true"/></parameter></parameters></resource-agent>`), nil
+				}
+				return []byte(`<cib><configuration><crm_config><cluster_property_set id="cib-bootstrap-options"><nvpair id="fencing" name="` + name + `" value="true"/></cluster_property_set></crm_config></configuration></cib>`), nil
+			}
+			state, err := loadClusterConfig(context.Background(), run)
+			require.NoError(t, err)
+			require.Len(t, state.Options["crm_config"], 1)
+			option := state.Options["crm_config"][0]
+			require.False(t, option.Uneditable)
+			require.Equal(t, "boolean", option.Type)
+			values := map[string]map[string]string{"crm_config": {name: "false"}, "rsc_defaults": {}, "op_defaults": {}}
+			mutations, err := clusterConfigMutations(state, values)
+			require.NoError(t, err)
+			require.Len(t, mutations, 1)
+			require.Equal(t, []string{"--type", "crm_config", "--set-name", "cib-bootstrap-options", "--name", name, "--update", "false"}, mutations[0].Args)
+		})
+	}
+}

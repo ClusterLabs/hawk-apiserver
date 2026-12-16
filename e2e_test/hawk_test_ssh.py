@@ -5,6 +5,7 @@
 from packaging.version import Version
 import re
 import paramiko
+import xml.etree.ElementTree as ET
 
 
 class HawkTestSSH:
@@ -22,6 +23,24 @@ class HawkTestSSH:
         self.ssh.load_system_host_keys()
         self.ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy)
         self.ssh.connect(hostname=hostname.lower(), username="root", password=secret)
+
+    def get_cib(self):
+        """Read and parse a fresh live CIB, returning None on failure."""
+        _, stdout, stderr = self.ssh.exec_command('cibadmin --query')
+        data = stdout.read().decode()
+        error = stderr.read().decode()
+        if stdout.channel.recv_exit_status() != 0:
+            print(f"ERROR: Couldn't query the live CIB: {error}")
+            return None
+        try:
+            root = ET.fromstring(data)
+        except ET.ParseError as error:
+            print(f"ERROR: Couldn't parse the live CIB: {error}")
+            return None
+        if root.tag != 'cib':
+            print("ERROR: The live CIB response has no cib root element")
+            return None
+        return root
 
     def is_valid_command(self, command):
         '''

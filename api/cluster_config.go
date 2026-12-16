@@ -243,6 +243,13 @@ func loadClusterConfig(ctx context.Context, run clusterConfigCommand) (clusterCo
 				if _, exists := state.Current[section.Name][option.Name]; !exists {
 					continue
 				}
+				// New Pacemaker metadata marks fencing controls as advanced.
+				// Existing fencing settings must still be editable in this form.
+				if section.Name == "crm_config" && (option.Name == "fencing-enabled" || option.Name == "stonith-enabled") {
+					option.Uneditable = false
+					options = append(options, option)
+					continue
+				}
 				// Ruby attrlist supplies a plain text fallback for existing keys
 				// absent from the editable mapping. They remain ignored on save.
 				option.Type = "string"

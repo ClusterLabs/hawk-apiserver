@@ -10,6 +10,7 @@ import sys
 
 from pyvirtualdisplay import Display
 
+import hawk_test_driver
 from hawk_test_driver import HawkTestDriver
 from hawk_test_results import ResultSet
 from hawk_test_ssh import HawkTestSSH
@@ -110,9 +111,9 @@ def run_monitoring(args, browser, results, ssh, test_version):
     browser.test('monitoring_status_fencing_maintenance_enable', results)
     ssh.verify_fencing_in_maintenance(results)
     browser.test('monitoring_status_fencing_maintenance_disable', results)
-    browser.test('monitoring_status_node_utilization_add', results, ssh)
+    browser.test('monitoring_status_node_utilization_add', results)
     browser.test('monitoring_status_node_details', results)
-    browser.test('monitoring_status_node_utilization_delete', results, ssh)
+    browser.test('monitoring_status_node_utilization_delete', results)
     browser.test('monitoring_status_node_state_clear', results)
     browser.test('monitoring_status_node_maintenance_enable', results)
     ssh.verify_node_maintenance(results)
@@ -162,7 +163,7 @@ def run_troubleshooting(args, browser, results, ssh, test_version):
 
 def run_troubleshooting_batch(args, browser, results, ssh, test_version):
     """Check Command Log before and after discarding a batch change."""
-    browser.test('troubleshooting_batch_command_log_open', results, ssh)
+    browser.test('troubleshooting_batch_command_log_open', results)
 
 
 def run_configuration_batch(args, browser, results, ssh, test_version):
@@ -178,6 +179,7 @@ def run_configuration_batch(args, browser, results, ssh, test_version):
     location = 'fencing-sbd-location'
     renamed_location = 'renamed-location'
     colocation = 'cool_colocation'
+    order = 'cool_order'
     browser.test('configuration_batch_resources_primitive_add', results, primitive, ssh)
     browser.test('configuration_batch_edit_resources_primitive_update', results, primitive, ssh)
     browser.test('configuration_batch_edit_resources_primitive_rename', results, primitive, renamed_primitive, ssh)
@@ -204,6 +206,38 @@ def run_configuration_batch(args, browser, results, ssh, test_version):
     browser.test('configuration_batch_edit_constraints_colocation_delete', results, colocation, ssh)
     browser.test('configuration_batch_edit_node_utilization_add', results, ssh)
     browser.test('configuration_batch_edit_node_utilization_delete', results, ssh)
+    browser.test('configuration_batch_constraints_order_add', results, order, renamed_primitive, ssh)
+    browser.test('configuration_batch_edit_constraints_order_delete', results, order, ssh)
+    browser.test('configuration_batch_edit_resources_primitive_delete', results, renamed_primitive, ssh)
+    browser.test('configuration_batch_wizards_basic_email', results, ssh)
+    browser.test('configuration_batch_wizards_basic_email_cleanup', results, ssh)
+    if args.virtual_ip:
+        browser.test('configuration_batch_wizards_basic_virtual_ip', results, args.virtual_ip, ssh)
+        browser.test('configuration_batch_wizards_basic_virtual_ip_cleanup', results, ssh)
+    else:
+        results.set_test_status('configuration_batch_wizards_basic_virtual_ip', 'skipped')
+        results.set_test_status('configuration_batch_wizards_basic_virtual_ip_cleanup', 'skipped')
+    browser.test('configuration_batch_wizards_db_mysql', results, ssh)
+    browser.test('configuration_batch_wizards_db_mysql_cleanup', results, ssh)
+    browser.test('configuration_batch_wizards_db_db2', results, ssh)
+    browser.test('configuration_batch_wizards_db_db2_cleanup', results, ssh)
+    browser.test('configuration_batch_wizards_db_oracle', results, ssh)
+    browser.test('configuration_batch_wizards_db_oracle_cleanup', results, ssh)
+    browser.test('configuration_batch_wizards_fencing_libvirt', results, ssh)
+    browser.test('configuration_batch_wizards_fencing_libvirt_cleanup', results, ssh)
+    browser.test('configuration_batch_wizards_fencing_sbd', results, ssh)
+    browser.test('configuration_batch_wizards_fencing_sbd_cleanup', results, ssh)
+    browser.test('configuration_batch_wizards_fencing_vcenter_rest', results, ssh)
+    browser.test('configuration_batch_cluster_fencing_disable', results, ssh)
+    browser.test('configuration_batch_wizards_fencing_vcenter_rest_cleanup', results, ssh)
+    browser.test('configuration_batch_wizards_filesystem_mount_point', results, ssh)
+    browser.test('configuration_batch_wizards_filesystem_mount_point_cleanup', results, ssh)
+    browser.test('configuration_batch_wizards_filesystem_gfs2', results, ssh)
+    browser.test('configuration_batch_wizards_filesystem_gfs2_cleanup', results, ssh)
+    browser.test('configuration_batch_wizards_filesystem_lvm_drbd', results, ssh)
+    browser.test('configuration_batch_wizards_filesystem_lvm_drbd_cleanup', results, ssh)
+    browser.test('configuration_batch_wizards_filesystem_raid_lvm', results, ssh)
+    browser.test('configuration_batch_wizards_filesystem_raid_lvm_cleanup', results, ssh)
 
 
 def run_configuration(args, browser, results, ssh, test_version):
@@ -238,14 +272,14 @@ def run_configuration(args, browser, results, ssh, test_version):
     browser.test('configuration_edit_fencing_level_add', results, ssh)
     browser.test('configuration_edit_fencing_level_update', results)
     browser.test('configuration_edit_fencing_level_delete', results, ssh)
-    browser.test('configuration_constraints_location_add', results, location, ssh)
+    browser.test('configuration_constraints_location_add', results, location)
     browser.test('configuration_edit_constraints_location_update', results, location)
     browser.test('configuration_edit_constraints_location_rename', results, location, renamed_location)
     browser.test('configuration_edit_constraints_location_delete', results, renamed_location)
     browser.test('configuration_constraints_colocation_add', results, colocation, renamed_primitive)
     browser.test('configuration_edit_constraints_colocation_delete', results, colocation)
-    browser.test('configuration_edit_node_utilization_add', results, ssh)
-    browser.test('configuration_edit_node_utilization_delete', results, ssh)
+    browser.test('configuration_edit_node_utilization_add', results)
+    browser.test('configuration_edit_node_utilization_delete', results)
     browser.test('configuration_constraints_order_add', results, order, renamed_primitive)
     browser.test('configuration_edit_constraints_order_delete', results, order)
     browser.test('configuration_edit_resources_primitive_delete', results, renamed_primitive)
@@ -264,8 +298,8 @@ def run_configuration(args, browser, results, ssh, test_version):
     browser.test('configuration_wizards_db_db2_cleanup', results)
     browser.test('configuration_wizards_db_oracle', results)
     browser.test('configuration_wizards_db_oracle_cleanup', results)
-    browser.test('configuration_wizards_fencing_libvirt', results, ssh)
-    browser.test('configuration_wizards_fencing_libvirt_cleanup', results, ssh)
+    browser.test('configuration_wizards_fencing_libvirt', results)
+    browser.test('configuration_wizards_fencing_libvirt_cleanup', results)
     browser.test('configuration_wizards_fencing_sbd', results)
     browser.test('configuration_wizards_fencing_sbd_cleanup', results)
     browser.test('configuration_wizards_fencing_vcenter_rest', results, ssh)
@@ -345,6 +379,11 @@ def main():
 
     # Establish SSH connection to verify status
     ssh = HawkTestSSH(args.host, args.secret)
+    node_name = ssh.get_cluster_conf_ssh_output('crm_node --name')
+    if not node_name or not node_name.strip():
+        print("ERROR: Couldn't determine the tested server's cluster node name")
+        return 1
+    hawk_test_driver.NODE_NAME = node_name.strip()
 
     # Get VERSION_ID from /etc/os-release
     _, out, err = ssh.ssh.exec_command('cat /etc/os-release')
