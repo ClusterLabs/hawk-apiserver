@@ -78,3 +78,26 @@ document.getElementById("input-child-resource")?.addEventListener("mouseenter", 
     fieldShortdesc.textContent = "Child Resource";
     fieldLongdesc.textContent = "Child resource to use as clone.";
 });
+
+if (window.hawkBatch) window.hawkBatch.start();
+
+function renameClone() {
+    new RenamePopup(window.resourceData.CloneID, `${window.resourceData.ConfigAPI}/rename?kind=resources`, (result, error) => {
+        if (error) { showFlash("danger", error.message); return; }
+        window.location.href = `${window.resourceData.CIBBase}/config/edit`;
+    });
+}
+
+function deleteClone() {
+    new DeletePopup(window.resourceData.CloneID, async () => {
+        try {
+            const response = await fetch(`${window.resourceData.ConfigAPI}/delete?kind=resources`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ id: window.resourceData.CloneID })
+            });
+            if (!response.ok) throw new Error(await response.text());
+            window.location.href = `${window.resourceData.CIBBase}/config/edit`;
+        } catch (error) { showFlash("danger", error.message); }
+    });
+}

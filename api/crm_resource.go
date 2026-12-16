@@ -151,9 +151,12 @@ func fetchFullCloneFromCib(CloneID string) (FullPrimitive_CrmResourceMetadata, e
 }
 
 func FetchCloneMetaAttributes(w http.ResponseWriter, r *http.Request) {
+	fetchCloneMetaAttributesUsing(w, r, fetchFullCloneFromCib)
+}
+func fetchCloneMetaAttributesUsing(w http.ResponseWriter, r *http.Request, read func(string) (FullPrimitive_CrmResourceMetadata, error)) {
 	cloneID, _ := parseIDandAgent(w, r)
 
-	metadata, err := fetchFullCloneFromCib(cloneID)
+	metadata, err := read(cloneID)
 	if err != nil {
 		log.Printf("Failed to get cib values: %v", err)
 		http.Error(w, "Failed to get cib values: "+err.Error(), http.StatusInternalServerError)

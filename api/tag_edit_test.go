@@ -153,7 +153,7 @@ func TestBatchTagEditOperationsStayScoped(t *testing.T) {
 		args            []string
 	}{
 		{"tag/rename", `{"oldID":"database","newID":"renamed"}`, []string{"-D", "plain", "configure", "rename", "database", "renamed"}},
-		{"tag/delete", `"database"`, []string{"--force", "configure", "delete", "database"}},
+		{"tag/delete", `"database"`, []string{"configure", "delete", "database"}},
 	} {
 		*calls = nil
 		response = batchTestRequest(backend, "POST", tt.operation, tt.body)

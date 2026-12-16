@@ -307,7 +307,7 @@ func TestBatchColocationHeaderActions(t *testing.T) {
 				return out, err
 			}
 			body := `"colo1"`
-			args := []string{"--force", "configure", "delete", "colo1"}
+			args := []string{"configure", "delete", "colo1"}
 			if operation == "rename" {
 				body = `{"oldID":"colo1","newID":"colo2"}`
 				args = []string{"-D", "plain", "configure", "rename", "colo1", "colo2"}

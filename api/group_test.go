@@ -130,7 +130,7 @@ func TestUnportedResourceDoesNotUseFallbackApplication(t *testing.T) {
 	t.Cleanup(func() { Routehandler = previous })
 	Routehandler = http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("Unported editor contacted another application") })
 	response := httptest.NewRecorder()
-	resourceFallback(response, httptest.NewRequest("GET", "/cib/hacluster/groups/g/edit?flash=created", nil))
+	resourceFallback(response, httptest.NewRequest("GET", "/cib/hacluster/unknown/g/edit", nil))
 	require.Equal(t, http.StatusNotFound, response.Code)
 }
 

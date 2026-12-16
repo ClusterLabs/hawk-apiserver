@@ -53,7 +53,16 @@ func GroupNewHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	renderGroupForm(w, base, "")
+}
+
+func renderGroupForm(w http.ResponseWriter, base, id string) {
 	data := map[string]any{"Title": "Create Group", "CIBBase": base}
+	if id != "" {
+		data["Title"] = "Edit Group"
+		data["Editing"] = true
+		data["GroupID"] = id
+	}
 	if base == batchBase {
 		data["BatchMode"] = true
 		data["BatchConfig"] = map[string]string{"base": batchBase, "api": batchAPI, "id": batchID}

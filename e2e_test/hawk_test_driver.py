@@ -576,27 +576,27 @@ class HawkTestDriver:
             return False
         return self._apply_batch_node_maintenance(ssh, False)
 
-    def _apply_batch_primitive(self, ssh, expected_change, primitive, present=True, previous=None):
-        """Review and apply a primitive change, then verify its IDs in the live CIB."""
+    def _apply_batch_resource(self, ssh, expected_change, resource, present=True, previous=None, resource_type="primitive"):
+        """Review and apply a resource change, then verify its IDs in the live CIB."""
         if not self._review_and_apply_batch(expected_change):
             return False
 
-        def live_primitive_matches(driver):
+        def live_resource_matches(driver):
             _, stdout, stderr = ssh.ssh.exec_command('cibadmin --query')
             cib = stdout.read().decode()
             if stdout.channel.recv_exit_status() != 0:
-                print(f"ERROR: Couldn't verify applied primitive: {stderr.read().decode()}")
+                print(f"ERROR: Couldn't verify applied resource: {stderr.read().decode()}")
                 return False
             root = ET.fromstring(cib)
-            ids = {item.get('id') for item in root.findall('./configuration/resources//primitive')}
-            return ((primitive in ids) == present and (previous is None or previous not in ids))
+            ids = {item.get('id') for item in root.findall(f'./configuration/resources//{resource_type}')}
+            return ((resource in ids) == present and (previous is None or previous not in ids))
 
         try:
-            WebDriverWait(self.driver, 60 * self.timeout_scale).until(live_primitive_matches)
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(live_resource_matches)
         except TimeoutException:
-            print(f"ERROR: Batch change for [{primitive}] was not applied to the live CIB")
+            print(f"ERROR: Batch change for [{resource}] was not applied to the live CIB")
             return False
-        print(f"INFO: Batch change for [{primitive}] was applied to the live CIB")
+        print(f"INFO: Batch change for [{resource}] was applied to the live CIB")
         return True
 
     def monitoring_batch_resources_primitive_add(self, primitive, ssh):
@@ -606,7 +606,91 @@ class HawkTestDriver:
             return False
         if not self.configuration_resources_primitive_add(primitive):
             return False
-        return self._apply_batch_primitive(ssh, '+primitive ' + primitive, primitive)
+        return self._apply_batch_resource(ssh, '+primitive ' + primitive, primitive)
+
+    def configuration_batch_resources_primitive_add(self, primitive, ssh):
+        """Create a stopped primitive in batch mode, review it and apply it."""
+        print(f"TEST: configuration_batch_resources_primitive_add: Create {primitive}")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_resources_primitive_add(primitive, 'Stopped'):
+            return False
+        return self._apply_batch_resource(ssh, '+primitive ' + primitive, primitive)
+
+    def configuration_batch_edit_resources_primitive_update(self, primitive, ssh):
+        """Update primitive utilization through the batch Resources table and apply it."""
+        print(f"TEST: configuration_batch_edit_resources_primitive_update: Update {primitive}")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_edit_resources_primitive_update(primitive):
+            return False
+        if not self._apply_batch_resource(ssh, 'foo=bar', primitive):
+            return False
+
+        def utilization_matches(driver):
+            _, stdout, stderr = ssh.ssh.exec_command('cibadmin --query')
+            cib = stdout.read().decode()
+            if stdout.channel.recv_exit_status() != 0:
+                print(f"ERROR: Couldn't verify primitive utilization: {stderr.read().decode()}")
+                return False
+            root = ET.fromstring(cib)
+            value = root.find(
+                f'./configuration/resources//primitive[@id="{primitive}"]/utilization/nvpair[@name="foo"]')
+            return value is not None and value.get('value') == 'bar'
+
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(utilization_matches)
+        except TimeoutException:
+            print(f"ERROR: Primitive [{primitive}] utilization foo=bar was not applied to the live CIB")
+            return False
+        print(f"INFO: Primitive [{primitive}] utilization foo=bar was applied to the live CIB")
+        return True
+
+    def configuration_batch_edit_resources_primitive_rename(self, primitive, ssh):
+        """Rename the primitive through the batch Resources table and apply it."""
+        print(f"TEST: configuration_batch_edit_resources_primitive_rename: Rename {primitive} to dummy_primitive")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_edit_resources_primitive_rename(primitive):
+            return False
+        return self._apply_batch_resource(
+            ssh, '+primitive dummy_primitive', 'dummy_primitive', previous=primitive)
+
+    def configuration_batch_resources_group_add(self, group, ssh):
+        """Create a group in batch mode, review it and verify it in the live CIB."""
+        print(f"TEST: configuration_batch_resources_group_add: Create {group}")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_resources_group_add(group):
+            return False
+        return self._apply_batch_resource(ssh, '+group ' + group, group, resource_type='group')
+
+    def configuration_batch_edit_resources_group_delete(self, group, ssh):
+        """Delete a group in batch mode and verify its removal from the live CIB."""
+        print(f"TEST: configuration_batch_edit_resources_group_delete: Delete {group}")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_edit_resources_group_delete(group):
+            return False
+        return self._apply_batch_resource(ssh, '-group ' + group, group, present=False, resource_type='group')
+
+    def configuration_batch_resources_clone_add(self, clone, ssh):
+        """Create a clone in batch mode, review it and verify it in the live CIB."""
+        print(f"TEST: configuration_batch_resources_clone_add: Create {clone}")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_resources_clone_add(clone):
+            return False
+        return self._apply_batch_resource(ssh, '+clone ' + clone, clone, resource_type='clone')
+
+    def configuration_batch_edit_resources_clone_delete(self, clone, ssh):
+        """Delete a clone in batch mode and verify its removal from the live CIB."""
+        print(f"TEST: configuration_batch_edit_resources_clone_delete: Delete {clone}")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_edit_resources_clone_delete(clone):
+            return False
+        return self._apply_batch_resource(ssh, '-clone ' + clone, clone, present=False, resource_type='clone')
 
     def monitoring_batch_status_primitive_copy(self, ssh):
         """Copy cool_primitive to dum_primitive in batch mode and apply it."""
@@ -615,7 +699,7 @@ class HawkTestDriver:
             return False
         if not self.monitoring_status_primitive_copy():
             return False
-        return self._apply_batch_primitive(ssh, '+primitive dum_primitive', 'dum_primitive')
+        return self._apply_batch_resource(ssh, '+primitive dum_primitive', 'dum_primitive')
 
     def monitoring_batch_status_primitive_rename(self, ssh):
         """Stop and rename dum_primitive to dummy_primitive in batch mode and apply it."""
@@ -624,7 +708,7 @@ class HawkTestDriver:
             return False
         if not self.monitoring_status_primitive_rename():
             return False
-        return self._apply_batch_primitive(
+        return self._apply_batch_resource(
             ssh, '+primitive dummy_primitive', 'dummy_primitive', previous='dum_primitive')
 
     def monitoring_batch_status_primitive_delete(self, primitive, ssh):
@@ -652,7 +736,7 @@ class HawkTestDriver:
                 return False
         if not self.monitoring_status_primitive_delete(primitive):
             return False
-        return self._apply_batch_primitive(ssh, '-primitive ' + primitive, primitive, present=False)
+        return self._apply_batch_resource(ssh, '-primitive ' + primitive, primitive, present=False)
 
     def monitoring_status_fencing_maintenance_enable(self):
         '''
@@ -970,6 +1054,49 @@ class HawkTestDriver:
         if not self.test_status:
             return False
         return self.click_on('Command Log')
+
+    def troubleshooting_batch_command_log_open(self, ssh):
+        """Check that a discarded batch command is absent from the live log."""
+        print("TEST: troubleshooting_batch_command_log_open")
+        attribute = f'batch-log-test-{time.time_ns()}'
+        if not self._enter_batch_mode() or not self._open_status_node_editor(ssh):
+            return False
+        if not self._node_utilization_add(attribute, '123'):
+            return False
+        if not self.troubleshooting_command_log_open():
+            return False
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                lambda driver: '/cib/hacluster/commands' in driver.current_url
+                and driver.find_element(By.ID, 'commands').get_attribute('aria-busy') == 'false'
+                and attribute in driver.find_element(By.ID, 'commands').text)
+        except TimeoutException:
+            print("ERROR: The batch command was not found in Command Log")
+            return False
+        self.check_and_click_by_xpath("Cannot discard batch changes", [
+            '//*[@id="btn-discard-batch"]', Xpath.COMMIT_BTN_DANGER])
+        if not self.test_status:
+            return False
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                EC.url_contains('/cib/live'))
+        except TimeoutException:
+            print("ERROR: Discard did not return to live mode")
+            return False
+        if not self.troubleshooting_command_log_open():
+            return False
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                lambda driver: '/cib/live/commands' in driver.current_url
+                and driver.find_element(By.ID, 'commands').get_attribute('aria-busy') == 'false')
+        except TimeoutException:
+            print("ERROR: The live Command Log did not load")
+            return False
+        if attribute in self.driver.find_element(By.ID, 'commands').text:
+            print("ERROR: The discarded batch command remains in the live Command Log")
+            return False
+        print("INFO: The discarded batch command is absent from the live Command Log")
+        return True
 
     def configuration_resources_primitive_add(self, primitive, target_role="Started"):
         '''
@@ -1656,8 +1783,9 @@ class HawkTestDriver:
         """Edit a primitive from the Resources table and add utilization foo=bar."""
         print(f"TEST: configuration_edit_resources_primitive_update: Add utilization foo=bar to {primitive}")
         self.check_edit_conf()
+        base = '/cib/hacluster' if '/cib/hacluster' in self.driver.current_url else '/cib/live'
         self.check_and_click_by_xpath(f"Cannot edit primitive [{primitive}]", [
-            f'//a[contains(@class, "edit") and @href="/cib/live/primitives/{primitive}/edit"]'
+            f'//a[contains(@class, "edit") and @href="{base}/primitives/{primitive}/edit"]'
         ])
         if not self.test_status:
             return False
@@ -1699,6 +1827,7 @@ class HawkTestDriver:
         """Rename the stopped primitive using the Resources table Rename button."""
         print(f"TEST: configuration_edit_resources_primitive_rename: Rename {primitive} to dummy_primitive")
         self.check_edit_conf()
+        base = '/cib/hacluster' if '/cib/hacluster' in self.driver.current_url else '/cib/live'
         self.check_and_click_by_xpath(f"Cannot rename primitive [{primitive}]", [
             f'//tr[td[normalize-space(.)="{primitive}"]]//a[contains(@class, "rename")]'
         ])
@@ -1713,7 +1842,7 @@ class HawkTestDriver:
             return False
         self.driver.refresh()
         elem = self.find_element(By.XPATH,
-            '//a[contains(@class, "edit") and @href="/cib/live/primitives/dummy_primitive/edit"]')
+            f'//a[contains(@class, "edit") and @href="{base}/primitives/dummy_primitive/edit"]')
         if not elem:
             print("ERROR: Couldn't find dummy_primitive after renaming")
             return False
@@ -2243,7 +2372,7 @@ class HawkTestDriver:
             return False
         return self._node_utilization_add()
 
-    def _node_utilization_add(self):
+    def _node_utilization_add(self, attribute='foo', attribute_value='bar'):
         host = self.find_element(By.ID, 'kvgroup-node_utilizations')
         if not host:
             print("ERROR: Couldn't find the node utilization control")
@@ -2257,11 +2386,11 @@ class HawkTestDriver:
         name = host.shadow_root.find_element(
             By.CSS_SELECTOR, 'input[aria-label="Instance attribute name"]')
         name.clear()
-        name.send_keys('foo')
+        name.send_keys(attribute)
         host.shadow_root.find_element(By.CSS_SELECTOR, 'button[title="Add Attribute"]').click()
-        value = host.shadow_root.find_element(By.CSS_SELECTOR, 'input[aria-label="foo"]')
+        value = host.shadow_root.find_element(By.CSS_SELECTOR, f'input[aria-label="{attribute}"]')
         value.clear()
-        value.send_keys('bar')
+        value.send_keys(attribute_value)
         self.check_and_click_by_xpath("Cannot apply the node utilization", [Xpath.RSC_OK_SUBMIT])
         if not self.test_status or not self.verify_success():
             print("ERROR: Couldn't update the node utilization")
@@ -2270,12 +2399,12 @@ class HawkTestDriver:
         try:
             WebDriverWait(self.driver, 60 * self.timeout_scale).until(
                 lambda driver: driver.find_element(By.ID, 'kvgroup-node_utilizations')
-                .shadow_root.find_element(By.CSS_SELECTOR, 'input[aria-label="foo"]')
-                .get_attribute('value') == 'bar')
+                .shadow_root.find_element(By.CSS_SELECTOR, f'input[aria-label="{attribute}"]')
+                .get_attribute('value') == attribute_value)
         except TimeoutException:
-            print("ERROR: The node utilization foo=bar was not saved")
+            print(f"ERROR: The node utilization {attribute}={attribute_value} was not saved")
             return False
-        print("INFO: Successfully saved node utilization foo=bar")
+        print(f"INFO: Successfully saved node utilization {attribute}={attribute_value}")
         return True
 
     def configuration_edit_node_utilization_delete(self, ssh):

@@ -138,4 +138,43 @@ func TestGroupEditPage(t *testing.T) {
 	for _, text := range []string{"Edit Group", `data-group-id="g"`, `readonly value="g"`, `name="revert"`, `/cib/live/primitives/new?parent=g`, "RenamePopup.js"} {
 		require.Contains(t, w.Body.String(), text)
 	}
+
+	w = httptest.NewRecorder()
+	GroupEditHandler(w, httptest.NewRequest("GET", batchBase+"/groups/g/edit?flash=created", nil))
+	require.Equal(t, 200, w.Code)
+	for _, text := range []string{
+		`data-group-id="g"`, `data-api-base="/api/batch/hacluster/group"`,
+		`data-config-api="/api/batch/hacluster/config"`, `id="btn-show-batch"`,
+		batchBase + "/primitives/new?parent=g", batchBase + "/config/edit",
+	} {
+		require.Contains(t, w.Body.String(), text)
+	}
+	require.NotContains(t, w.Body.String(), `href="/cib/live/`)
+}
+
+func TestBatchGroupEditorUsesShadow(t *testing.T) {
+	backend, calls := batchTestBackend(t)
+	original := backend.run
+	backend.run = func(ctx context.Context, live bool, name string, args []string, input string) ([]byte, error) {
+		require.False(t, live)
+		out, err := original(ctx, live, name, args, input)
+		if name == "cibadmin" && len(args) == 1 {
+			return groupEditReader(ctx, name, args, input)
+		}
+		return out, err
+	}
+	response := batchTestRequest(backend, "GET", "group/fetch?id=g", "")
+	require.Equal(t, 200, response.Code, response.Body.String())
+	require.Contains(t, response.Body.String(), `"available":["a","b","free2","free10"]`)
+
+	*calls = nil
+	response = batchTestRequest(backend, "POST", "group/update", `{"id":"g","children":["a","b"],"meta":{"target-role":"Stopped"}}`)
+	require.Equal(t, 200, response.Code, response.Body.String())
+	require.Len(t, *calls, 3)
+	require.Equal(t, []string{"-p", "--replace"}, (*calls)[1].args)
+	require.Equal(t, []string{"-F", "resource", "stop", "g"}, (*calls)[2].args)
+
+	response = batchTestRequest(backend, "POST", "group/update", `{"id":"g","children":["b","a"]}`)
+	require.Equal(t, 200, response.Code, response.Body.String())
+	require.Contains(t, (*calls)[len(*calls)-1].input, "'group' 'g' 'b' 'a'")
 }
