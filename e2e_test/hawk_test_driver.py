@@ -646,15 +646,15 @@ class HawkTestDriver:
         print(f"INFO: Primitive [{primitive}] utilization foo=bar was applied to the live CIB")
         return True
 
-    def configuration_batch_edit_resources_primitive_rename(self, primitive, ssh):
+    def configuration_batch_edit_resources_primitive_rename(self, primitive, new_primitive, ssh):
         """Rename the primitive through the batch Resources table and apply it."""
-        print(f"TEST: configuration_batch_edit_resources_primitive_rename: Rename {primitive} to dummy_primitive")
+        print(f"TEST: configuration_batch_edit_resources_primitive_rename: Rename {primitive} to {new_primitive}")
         if not self._enter_batch_mode():
             return False
-        if not self.configuration_edit_resources_primitive_rename(primitive):
+        if not self.configuration_edit_resources_primitive_rename(primitive, new_primitive):
             return False
         return self._apply_batch_resource(
-            ssh, '+primitive dummy_primitive', 'dummy_primitive', previous=primitive)
+            ssh, '+primitive ' + new_primitive, new_primitive, previous=primitive)
 
     def configuration_batch_resources_group_add(self, group, ssh):
         """Create a group in batch mode, review it and verify it in the live CIB."""
@@ -691,6 +691,334 @@ class HawkTestDriver:
         if not self.configuration_edit_resources_clone_delete(clone):
             return False
         return self._apply_batch_resource(ssh, '-clone ' + clone, clone, present=False, resource_type='clone')
+
+    def configuration_batch_resources_tag_add(self, tag, ssh):
+        """Create a tag in batch mode, review it and verify its live reference."""
+        print(f"TEST: configuration_batch_resources_tag_add: Create {tag}")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_resources_tag_add(tag):
+            return False
+        return self._apply_batch_tag(ssh, '+tag ' + tag, tag, 'fencing-sbd')
+
+    def configuration_batch_edit_tags_tag_update(self, tag, ssh):
+        """Change the tag reference in batch mode, review it and apply it."""
+        print(f"TEST: configuration_batch_edit_tags_tag_update: Update {tag}")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_edit_tags_tag_update(tag):
+            return False
+        return self._apply_batch_tag(ssh, '+tag ' + tag, tag, 'dummy_primitive')
+
+    def configuration_batch_edit_tags_tag_rename(self, tag, new_tag, ssh):
+        """Rename the tag through the batch Tags table and apply it."""
+        print(f"TEST: configuration_batch_edit_tags_tag_rename: Rename {tag} to {new_tag}")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_edit_tags_tag_rename(tag, new_tag):
+            return False
+        return self._apply_batch_tag(
+            ssh, '+tag ' + new_tag, new_tag, 'dummy_primitive', previous=tag)
+
+    def configuration_batch_edit_tags_tag_delete(self, tag, ssh):
+        """Delete the tag through the batch Tags table and apply it."""
+        print(f"TEST: configuration_batch_edit_tags_tag_delete: Delete {tag}")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_edit_tags_tag_delete(tag):
+            return False
+        return self._apply_batch_tag(ssh, '-tag ' + tag, tag, present=False)
+
+    def _apply_batch_tag(self, ssh, expected_change, tag, reference=None, present=True, previous=None):
+        """Review and apply a tag change, then verify its live ID and references."""
+        if not self._review_and_apply_batch(expected_change):
+            return False
+
+        def tag_matches(driver):
+            _, stdout, stderr = ssh.ssh.exec_command('cibadmin --query')
+            cib = stdout.read().decode()
+            if stdout.channel.recv_exit_status() != 0:
+                print(f"ERROR: Couldn't verify applied tag: {stderr.read().decode()}")
+                return False
+            root = ET.fromstring(cib)
+            item = root.find(f'./configuration/tags/tag[@id="{tag}"]')
+            if previous is not None and root.find(f'./configuration/tags/tag[@id="{previous}"]') is not None:
+                return False
+            if not present:
+                return item is None
+            return item is not None and [ref.get('id') for ref in item.findall('obj_ref')] == [reference]
+
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(tag_matches)
+        except TimeoutException:
+            print(f"ERROR: Batch change for tag [{tag}] was not applied to the live CIB")
+            return False
+        print(f"INFO: Batch change for tag [{tag}] was applied to the live CIB")
+        return True
+
+    def configuration_batch_resources_alert_add(self, alert, ssh):
+        """Create an alert in batch mode, review it and apply it."""
+        print(f"TEST: configuration_batch_resources_alert_add: Create {alert}")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_resources_alert_add(alert):
+            return False
+        return self._apply_batch_alert(ssh, '+alert ' + alert, alert)
+
+    def configuration_batch_edit_alerts_alert_update(self, alert, ssh):
+        """Add foo=bar through the batch Alerts table and apply it."""
+        print(f"TEST: configuration_batch_edit_alerts_alert_update: Update {alert}")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_edit_alerts_alert_update(alert):
+            return False
+        return self._apply_batch_alert(ssh, 'foo=bar', alert, attribute=True)
+
+    def configuration_batch_edit_alerts_alert_rename(self, alert, new_alert, ssh):
+        """Rename the alert through the batch Alerts table and apply it."""
+        print(f"TEST: configuration_batch_edit_alerts_alert_rename: Rename {alert} to {new_alert}")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_edit_alerts_alert_rename(alert, new_alert):
+            return False
+        return self._apply_batch_alert(
+            ssh, '+alert ' + new_alert, new_alert, attribute=True, previous=alert)
+
+    def configuration_batch_edit_alerts_alert_delete(self, alert, ssh):
+        """Delete the alert through the batch Alerts table and apply it."""
+        print(f"TEST: configuration_batch_edit_alerts_alert_delete: Delete {alert}")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_edit_alerts_alert_delete(alert):
+            return False
+        return self._apply_batch_alert(ssh, '-alert ' + alert, alert, present=False)
+
+    def _apply_batch_alert(self, ssh, expected_change, alert, attribute=False, present=True, previous=None):
+        """Review and apply an alert change, then verify its live configuration."""
+        if not self._review_and_apply_batch(expected_change):
+            return False
+
+        def alert_matches(driver):
+            _, stdout, stderr = ssh.ssh.exec_command('cibadmin --query')
+            cib = stdout.read().decode()
+            if stdout.channel.recv_exit_status() != 0:
+                print(f"ERROR: Couldn't verify applied alert: {stderr.read().decode()}")
+                return False
+            root = ET.fromstring(cib)
+            item = root.find(f'./configuration/alerts/alert[@id="{alert}"]')
+            if previous is not None and root.find(f'./configuration/alerts/alert[@id="{previous}"]') is not None:
+                return False
+            if not present:
+                return item is None
+            if item is None or item.get('path') != '.':
+                return False
+            return not attribute or item.find('instance_attributes/nvpair[@name="foo"][@value="bar"]') is not None
+
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(alert_matches)
+        except TimeoutException:
+            print(f"ERROR: Batch change for alert [{alert}] was not applied to the live CIB")
+            return False
+        print(f"INFO: Batch change for alert [{alert}] was applied to the live CIB")
+        return True
+
+    def configuration_batch_edit_fencing_level_add(self, ssh):
+        """Add fencing level 1 in batch mode, review it and apply it."""
+        print("TEST: configuration_batch_edit_fencing_level_add")
+        node = self._prepare_fencing_fixture(ssh)
+        if not node or not self._enter_batch_mode():
+            return False
+        if not self._add_fencing_level(node):
+            return False
+        return self._apply_batch_fencing(ssh, '1')
+
+    def configuration_batch_edit_fencing_level_update(self, ssh):
+        """Change fencing level 1 to 2 in batch mode and apply it."""
+        print("TEST: configuration_batch_edit_fencing_level_update")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_edit_fencing_level_update():
+            return False
+        return self._apply_batch_fencing(ssh, '2')
+
+    def configuration_batch_edit_fencing_level_delete(self, ssh):
+        """Remove the batch topology, apply it and clean up its stopped fixture."""
+        print("TEST: configuration_batch_edit_fencing_level_delete")
+        if not self._enter_batch_mode():
+            return False
+        if not self._delete_fencing_level():
+            return False
+        if not self._apply_batch_fencing(ssh):
+            return False
+        return self.remove_rsc('topology-sbd')
+
+    def _apply_batch_fencing(self, ssh, index=None):
+        """Review the topology diff and verify the applied level or its removal."""
+        if not self._review_and_apply_batch('topology-sbd'):
+            return False
+        node = ssh.get_cluster_conf_ssh_output('crm_node --name')
+        if not node:
+            return False
+
+        def fencing_matches(driver):
+            _, stdout, stderr = ssh.ssh.exec_command('cibadmin --query')
+            cib = stdout.read().decode()
+            if stdout.channel.recv_exit_status() != 0:
+                print(f"ERROR: Couldn't verify applied topology: {stderr.read().decode()}")
+                return False
+            topology = ET.fromstring(cib).find('./configuration/fencing-topology')
+            if index is None:
+                return topology is None
+            if topology is None:
+                return False
+            levels = topology.findall('fencing-level')
+            return (len(levels) == 1 and levels[0].get('target') == node.strip()
+                    and levels[0].get('index') == index and levels[0].get('devices') == 'topology-sbd')
+
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(fencing_matches)
+        except TimeoutException:
+            print("ERROR: The batch fencing topology was not applied to the live CIB")
+            return False
+        print("INFO: The batch fencing topology was applied to the live CIB")
+        return True
+
+    def configuration_batch_constraints_location_add(self, location, ssh):
+        """Create a location in batch mode, review it and apply it."""
+        print(f"TEST: configuration_batch_constraints_location_add: Create {location}")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_constraints_location_add(location, ssh):
+            return False
+        return self._apply_batch_location(ssh, '+location ' + location, location, 'INFINITY')
+
+    def configuration_batch_edit_constraints_location_update(self, location, ssh):
+        """Set the batch location score to 100 and apply it."""
+        print(f"TEST: configuration_batch_edit_constraints_location_update: Update {location}")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_edit_constraints_location_update(location):
+            return False
+        return self._apply_batch_location(ssh, '+location ' + location, location, '100')
+
+    def configuration_batch_edit_constraints_location_rename(self, location, new_location, ssh):
+        """Rename the location through the batch Constraints table and apply it."""
+        print(f"TEST: configuration_batch_edit_constraints_location_rename: Rename {location} to {new_location}")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_edit_constraints_location_rename(location, new_location):
+            return False
+        return self._apply_batch_location(
+            ssh, '+location ' + new_location, new_location, '100', previous=location)
+
+    def configuration_batch_edit_constraints_location_delete(self, location, ssh):
+        """Delete the location through the batch Constraints table and apply it."""
+        print(f"TEST: configuration_batch_edit_constraints_location_delete: Delete {location}")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_edit_constraints_location_delete(location):
+            return False
+        return self._apply_batch_location(ssh, '-location ' + location, location, present=False)
+
+    def _apply_batch_location(self, ssh, expected_change, location, score=None, present=True, previous=None):
+        """Review and apply a location change, then verify its live configuration."""
+        if not self._review_and_apply_batch(expected_change):
+            return False
+        node = ssh.get_cluster_conf_ssh_output('crm_node --name')
+        if not node:
+            return False
+
+        def location_matches(driver):
+            _, stdout, stderr = ssh.ssh.exec_command('cibadmin --query')
+            cib = stdout.read().decode()
+            if stdout.channel.recv_exit_status() != 0:
+                print(f"ERROR: Couldn't verify applied location: {stderr.read().decode()}")
+                return False
+            root = ET.fromstring(cib)
+            item = root.find(f'./configuration/constraints/rsc_location[@id="{location}"]')
+            if previous is not None and root.find(f'./configuration/constraints/rsc_location[@id="{previous}"]') is not None:
+                return False
+            if not present:
+                return item is None
+            return (item is not None and item.get('rsc') == 'fencing-sbd'
+                    and item.get('node') == node.strip() and item.get('score') == score)
+
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(location_matches)
+        except TimeoutException:
+            print(f"ERROR: Batch change for location [{location}] was not applied to the live CIB")
+            return False
+        print(f"INFO: Batch change for location [{location}] was applied to the live CIB")
+        return True
+
+    def configuration_batch_constraints_colocation_add(self, colocation, primitive, ssh):
+        """Create the colocation in batch mode, review it and apply it."""
+        print(f"TEST: configuration_batch_constraints_colocation_add: Create {colocation}")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_constraints_colocation_add(colocation, primitive):
+            return False
+        return self._apply_batch_colocation(ssh, '+colocation ' + colocation, colocation, primitive)
+
+    def configuration_batch_edit_constraints_colocation_delete(self, colocation, ssh):
+        """Delete the colocation through the batch Constraints table and apply it."""
+        print(f"TEST: configuration_batch_edit_constraints_colocation_delete: Delete {colocation}")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_edit_constraints_colocation_delete(colocation):
+            return False
+        return self._apply_batch_colocation(ssh, '-colocation ' + colocation, colocation, present=False)
+
+    def _apply_batch_colocation(self, ssh, expected_change, colocation, primitive=None, present=True):
+        """Review and apply a colocation change and verify its live resources and roles."""
+        if not self._review_and_apply_batch(expected_change):
+            return False
+
+        def colocation_matches(driver):
+            _, stdout, stderr = ssh.ssh.exec_command('cibadmin --query')
+            cib = stdout.read().decode()
+            if stdout.channel.recv_exit_status() != 0:
+                print(f"ERROR: Couldn't verify applied colocation: {stderr.read().decode()}")
+                return False
+            item = ET.fromstring(cib).find(f'./configuration/constraints/rsc_colocation[@id="{colocation}"]')
+            if not present:
+                return item is None
+            if item is None or item.get('score') != 'INFINITY':
+                return False
+            if item.get('rsc') is not None:
+                resources = [(item.get('rsc'), item.get('rsc-role', 'Started')),
+                             (item.get('with-rsc'), item.get('with-rsc-role', 'Started'))]
+            else:
+                resources = [(ref.get('id'), resource_set.get('role', 'Started'))
+                             for resource_set in item.findall('resource_set')
+                             for ref in resource_set.findall('resource_ref')]
+            return resources == [(primitive, 'Started'), ('fencing-sbd', 'Started')]
+
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(colocation_matches)
+        except TimeoutException:
+            print(f"ERROR: Batch change for colocation [{colocation}] was not applied to the live CIB")
+            return False
+        print(f"INFO: Batch change for colocation [{colocation}] was applied to the live CIB")
+        return True
+
+    def configuration_batch_edit_node_utilization_add(self, ssh):
+        """Add node utilization through batch Edit Configuration and apply it."""
+        print("TEST: configuration_batch_edit_node_utilization_add")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_edit_node_utilization_add(ssh):
+            return False
+        return self._apply_batch_node_utilization(ssh, True)
+
+    def configuration_batch_edit_node_utilization_delete(self, ssh):
+        """Remove node utilization through batch Edit Configuration and apply it."""
+        print("TEST: configuration_batch_edit_node_utilization_delete")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_edit_node_utilization_delete(ssh):
+            return False
+        return self._apply_batch_node_utilization(ssh, False)
 
     def monitoring_batch_status_primitive_copy(self, ssh):
         """Copy cool_primitive to dum_primitive in batch mode and apply it."""
@@ -1358,7 +1686,10 @@ class HawkTestDriver:
     def configuration_resources_tag_add(self, tag):
         """Create a tag referring to the fencing-sbd resource."""
         print(f"TEST: configuration_resources_tag_add: Adding tag [{tag}]")
-        self.driver.get(f'https://{self.addr}:{self.port}/cib/live/tags/new')
+        self.click_if_major_version("15", 'configuration')
+        self.check_and_click_by_xpath("Click on Add Resource", [Xpath.RESOURCES_TYPES])
+        if not self.test_status or not self.click_on('Tag'):
+            return False
         elem = self.find_element(By.NAME, 'tag[id]')
         if not elem:
             print("ERROR: Couldn't find text-field [tag[id]] to input tag id")
@@ -1389,8 +1720,9 @@ class HawkTestDriver:
         print(f"TEST: configuration_edit_tags_tag_update: Change {tag} to refer to dummy_primitive")
         self.check_edit_conf()
         self.check_and_click_by_xpath("Click on Tags", [Xpath.HREF_TAGS])
+        base = '/cib/hacluster' if '/cib/hacluster' in self.driver.current_url else '/cib/live'
         self.check_and_click_by_xpath(f"Cannot edit tag [{tag}]", [
-            f'//a[contains(@class, "edit") and @href="/cib/live/tags/{tag}/edit"]'
+            f'//a[contains(@class, "edit") and @href="{base}/tags/{tag}/edit"]'
         ])
         if not self.test_status:
             return False
@@ -1431,9 +1763,9 @@ class HawkTestDriver:
         print("INFO: Successfully changed the tag reference to dummy_primitive")
         return True
 
-    def configuration_edit_tags_tag_rename(self, tag):
-        """Rename a tag to dummy_primitive-tag using the Tags table A-button."""
-        print(f"TEST: configuration_edit_tags_tag_rename: Rename {tag} to dummy_primitive-tag")
+    def configuration_edit_tags_tag_rename(self, tag, new_tag):
+        """Rename a tag using the Tags table A-button."""
+        print(f"TEST: configuration_edit_tags_tag_rename: Rename {tag} to {new_tag}")
         self.check_edit_conf()
         self.check_and_click_by_xpath("Click on Tags", [Xpath.HREF_TAGS])
         self.check_and_click_by_xpath(f"Cannot rename tag [{tag}]", [
@@ -1441,7 +1773,7 @@ class HawkTestDriver:
         ])
         if not self.test_status:
             return False
-        self.fill_value('renamePopupInputTo', 'dummy_primitive-tag')
+        self.fill_value('renamePopupInputTo', new_tag)
         self.check_and_click_by_xpath("Cannot confirm the tag rename", [
             '//button[@type="submit" and .//i[contains(@class, "fa-save")]]'
         ])
@@ -1453,11 +1785,11 @@ class HawkTestDriver:
         if not self.test_status:
             return False
         row = self.find_element(By.XPATH,
-            '//tr[td[normalize-space(.)="dummy_primitive-tag"] and td[normalize-space(.)="dummy_primitive"]]')
+            f'//tr[td[normalize-space(.)="{new_tag}"] and td[normalize-space(.)="dummy_primitive"]]')
         if not row:
             print("ERROR: The renamed tag or its dummy_primitive reference was not saved")
             return False
-        print("INFO: Successfully renamed the tag to dummy_primitive-tag")
+        print(f"INFO: Successfully renamed the tag to {new_tag}")
         return True
 
     def configuration_edit_tags_tag_delete(self, tag):
@@ -1497,8 +1829,9 @@ class HawkTestDriver:
         print(f"TEST: configuration_edit_alerts_alert_update: Add instance attribute foo=bar to {alert}")
         self.check_edit_conf()
         self.check_and_click_by_xpath("Click on Alerts", [Xpath.HREF_ALERTS])
+        base = '/cib/hacluster' if '/cib/hacluster' in self.driver.current_url else '/cib/live'
         self.check_and_click_by_xpath(f"Cannot edit alert [{alert}]", [
-            f'//a[contains(@class, "edit") and @href="/cib/live/alerts/{alert}/edit"]'
+            f'//a[contains(@class, "edit") and @href="{base}/alerts/{alert}/edit"]'
         ])
         if not self.test_status:
             return False
@@ -1542,17 +1875,18 @@ class HawkTestDriver:
         print("INFO: Successfully saved alert instance attribute foo=bar")
         return True
 
-    def configuration_edit_alerts_alert_rename(self, alert):
-        """Rename an alert to renamed-alert using the Alerts table A-button."""
-        print(f"TEST: configuration_edit_alerts_alert_rename: Rename {alert} to renamed-alert")
+    def configuration_edit_alerts_alert_rename(self, alert, new_alert):
+        """Rename an alert using the Alerts table A-button."""
+        print(f"TEST: configuration_edit_alerts_alert_rename: Rename {alert} to {new_alert}")
         self.check_edit_conf()
         self.check_and_click_by_xpath("Click on Alerts", [Xpath.HREF_ALERTS])
+        base = '/cib/hacluster' if '/cib/hacluster' in self.driver.current_url else '/cib/live'
         self.check_and_click_by_xpath(f"Cannot rename alert [{alert}]", [
             f'//tr[td[normalize-space(.)="{alert}"]]//a[contains(@class, "rename")]'
         ])
         if not self.test_status:
             return False
-        self.fill_value('renamePopupInputTo', 'renamed-alert')
+        self.fill_value('renamePopupInputTo', new_alert)
         self.check_and_click_by_xpath("Cannot confirm the alert rename", [
             '//button[@type="submit" and .//i[contains(@class, "fa-save")]]'
         ])
@@ -1564,11 +1898,11 @@ class HawkTestDriver:
         if not self.test_status:
             return False
         row = self.find_element(By.XPATH,
-            '//a[contains(@class, "edit") and @href="/cib/live/alerts/renamed-alert/edit"]')
+            f'//a[contains(@class, "edit") and @href="{base}/alerts/{new_alert}/edit"]')
         if not row:
-            print("ERROR: Couldn't find renamed-alert in the Alerts table")
+            print(f"ERROR: Couldn't find {new_alert} in the Alerts table")
             return False
-        print("INFO: Successfully renamed the alert to renamed-alert")
+        print(f"INFO: Successfully renamed the alert to {new_alert}")
         return True
 
     def configuration_edit_alerts_alert_delete(self, alert):
@@ -1584,7 +1918,12 @@ class HawkTestDriver:
             print("ERROR: Couldn't determine the tested server's cluster node name")
             return False
         node = node.strip()
-        self.driver.get(f'https://{self.addr}:{self.port}/cib/live/locations/new')
+        self.click_if_major_version("15", 'configuration')
+        self.check_and_click_by_xpath("Click on Add Constraint", [
+            '//a[contains(@href, "/constraints/types")]'
+        ])
+        if not self.test_status or not self.click_on('Location'):
+            return False
         elem = self.find_element(By.NAME, 'location[id]')
         if not elem:
             print("ERROR: Couldn't find text-field [location[id]]")
@@ -1630,8 +1969,9 @@ class HawkTestDriver:
         print(f"TEST: configuration_edit_constraints_location_update: Set {location} score to 100")
         self.check_edit_conf()
         self.check_and_click_by_xpath("Click on Constraints", [Xpath.HREF_CONSTRAINTS])
+        base = '/cib/hacluster' if '/cib/hacluster' in self.driver.current_url else '/cib/live'
         self.check_and_click_by_xpath(f"Cannot edit location [{location}]", [
-            f'//a[contains(@class, "edit") and @href="/cib/live/locations/{location}/edit"]'
+            f'//a[contains(@class, "edit") and @href="{base}/locations/{location}/edit"]'
         ])
         if not self.test_status:
             return False
@@ -1659,17 +1999,18 @@ class HawkTestDriver:
         print("INFO: Successfully changed the location score to 100")
         return True
 
-    def configuration_edit_constraints_location_rename(self, location):
+    def configuration_edit_constraints_location_rename(self, location, new_location):
         """Rename the location using the Constraints table A-button."""
-        print(f"TEST: configuration_edit_constraints_location_rename: Rename {location} to renamed-location")
+        print(f"TEST: configuration_edit_constraints_location_rename: Rename {location} to {new_location}")
         self.check_edit_conf()
         self.check_and_click_by_xpath("Click on Constraints", [Xpath.HREF_CONSTRAINTS])
+        base = '/cib/hacluster' if '/cib/hacluster' in self.driver.current_url else '/cib/live'
         self.check_and_click_by_xpath(f"Cannot rename location [{location}]", [
             f'//tr[td[normalize-space(.)="{location}"]]//a[contains(@class, "rename")]'
         ])
         if not self.test_status:
             return False
-        self.fill_value('renamePopupInputTo', 'renamed-location')
+        self.fill_value('renamePopupInputTo', new_location)
         self.check_and_click_by_xpath("Cannot confirm the location rename", [
             '//button[@type="submit" and .//i[contains(@class, "fa-save")]]'
         ])
@@ -1680,11 +2021,11 @@ class HawkTestDriver:
         if not self.test_status:
             return False
         elem = self.find_element(By.XPATH,
-            '//a[contains(@class, "edit") and @href="/cib/live/locations/renamed-location/edit"]')
+            f'//a[contains(@class, "edit") and @href="{base}/locations/{new_location}/edit"]')
         if not elem:
-            print("ERROR: Couldn't find renamed-location in the Constraints table")
+            print(f"ERROR: Couldn't find {new_location} in the Constraints table")
             return False
-        print("INFO: Successfully renamed the location to renamed-location")
+        print(f"INFO: Successfully renamed the location to {new_location}")
         return True
 
     def configuration_edit_constraints_location_delete(self, location):
@@ -1695,7 +2036,12 @@ class HawkTestDriver:
     def configuration_constraints_colocation_add(self, colocation, primitive):
         """Colocate the primitive and fencing-sbd in the Started role."""
         print(f"TEST: configuration_constraints_colocation_add: Adding colocation [{colocation}]")
-        self.driver.get(f'https://{self.addr}:{self.port}/cib/live/colocations/new')
+        self.click_if_major_version("15", 'configuration')
+        self.check_and_click_by_xpath("Click on Add Constraint", [
+            '//a[contains(@href, "/constraints/types")]'
+        ])
+        if not self.test_status or not self.click_on('Colocation'):
+            return False
         for name, value in [('colocation[id]', colocation), ('colocation[score]', 'INFINITY')]:
             elem = self.find_element(By.NAME, name)
             if not elem:
@@ -1823,9 +2169,9 @@ class HawkTestDriver:
         print("INFO: Successfully saved primitive utilization foo=bar")
         return True
 
-    def configuration_edit_resources_primitive_rename(self, primitive):
+    def configuration_edit_resources_primitive_rename(self, primitive, new_primitive):
         """Rename the stopped primitive using the Resources table Rename button."""
-        print(f"TEST: configuration_edit_resources_primitive_rename: Rename {primitive} to dummy_primitive")
+        print(f"TEST: configuration_edit_resources_primitive_rename: Rename {primitive} to {new_primitive}")
         self.check_edit_conf()
         base = '/cib/hacluster' if '/cib/hacluster' in self.driver.current_url else '/cib/live'
         self.check_and_click_by_xpath(f"Cannot rename primitive [{primitive}]", [
@@ -1833,7 +2179,7 @@ class HawkTestDriver:
         ])
         if not self.test_status:
             return False
-        self.fill_value('renamePopupInputTo', 'dummy_primitive')
+        self.fill_value('renamePopupInputTo', new_primitive)
         self.check_and_click_by_xpath("Cannot confirm the primitive rename", [
             '//button[@type="submit" and .//i[contains(@class, "fa-save")]]'
         ])
@@ -1842,11 +2188,11 @@ class HawkTestDriver:
             return False
         self.driver.refresh()
         elem = self.find_element(By.XPATH,
-            f'//a[contains(@class, "edit") and @href="{base}/primitives/dummy_primitive/edit"]')
+            f'//a[contains(@class, "edit") and @href="{base}/primitives/{new_primitive}/edit"]')
         if not elem:
-            print("ERROR: Couldn't find dummy_primitive after renaming")
+            print(f"ERROR: Couldn't find {new_primitive} after renaming")
             return False
-        print("INFO: Successfully renamed the primitive to dummy_primitive")
+        print(f"INFO: Successfully renamed the primitive to {new_primitive}")
         return True
 
     def configuration_edit_resources_primitive_delete(self, primitive):
@@ -2461,6 +2807,13 @@ class HawkTestDriver:
     def configuration_edit_fencing_level_add(self, ssh):
         """Create a stopped fencing fixture and add a topology level for the current node."""
         print("TEST: configuration_edit_fencing_level_add: Add fencing level 1")
+        node = self._prepare_fencing_fixture(ssh)
+        if not node:
+            return False
+        return self._add_fencing_level(node)
+
+    def _prepare_fencing_fixture(self, ssh):
+        """Create the stopped fixture before entering a new batch session."""
         node = ssh.get_cluster_conf_ssh_output('crm_node --name')
         if not node:
             return False
@@ -2487,10 +2840,14 @@ class HawkTestDriver:
         if stdout.channel.recv_exit_status() != 0:
             print(f"ERROR: Couldn't create the stopped fencing fixture: {stderr.read().decode()}")
             return False
+        return node
+
+    def _add_fencing_level(self, node):
+        """Add fencing level 1 through Edit Configuration."""
         self.check_edit_conf()
         self.check_and_click_by_xpath("Click on Fencing", [Xpath.HREF_FENCING])
         self.check_and_click_by_xpath("Cannot open the fencing topology editor", [
-            '//a[@href="/cib/live/fencing/edit"]'
+            '//a[contains(@href, "/fencing/edit")]'
         ])
         if not self.test_status:
             return False
@@ -2527,7 +2884,7 @@ class HawkTestDriver:
         self.check_edit_conf()
         self.check_and_click_by_xpath("Click on Fencing", [Xpath.HREF_FENCING])
         self.check_and_click_by_xpath("Cannot open the fencing topology editor", [
-            '//a[@href="/cib/live/fencing/edit"]'
+            '//a[contains(@href, "/fencing/edit")]'
         ])
         if not self.test_status:
             return False
@@ -2558,10 +2915,24 @@ class HawkTestDriver:
     def configuration_edit_fencing_level_delete(self, ssh):
         """Remove the topology level and its stopped fencing fixture."""
         print("TEST: configuration_edit_fencing_level_delete: Remove fencing level and fixture")
+        if not self._delete_fencing_level():
+            return False
+        _, stdout, stderr = ssh.ssh.exec_command('cibadmin --query')
+        cib = stdout.read().decode()
+        if stdout.channel.recv_exit_status() != 0:
+            print(f"ERROR: Couldn't verify topology cleanup: {stderr.read().decode()}")
+            return False
+        if ET.fromstring(cib).find('./configuration/fencing-topology') is not None:
+            print("ERROR: The fencing-topology container was not deleted from the CIB")
+            return False
+        return self.remove_rsc('topology-sbd')
+
+    def _delete_fencing_level(self):
+        """Remove the topology level through the editor without fixture cleanup."""
         self.check_edit_conf()
         self.check_and_click_by_xpath("Click on Fencing", [Xpath.HREF_FENCING])
         self.check_and_click_by_xpath("Cannot open the fencing topology editor", [
-            '//a[@href="/cib/live/fencing/edit"]'
+            '//a[contains(@href, "/fencing/edit")]'
         ])
         if not self.test_status:
             return False
@@ -2583,15 +2954,7 @@ class HawkTestDriver:
         except TimeoutException:
             print("ERROR: Couldn't remove the fencing level")
             return False
-        _, stdout, stderr = ssh.ssh.exec_command('cibadmin --query')
-        cib = stdout.read().decode()
-        if stdout.channel.recv_exit_status() != 0:
-            print(f"ERROR: Couldn't verify topology cleanup: {stderr.read().decode()}")
-            return False
-        if ET.fromstring(cib).find('./configuration/fencing-topology') is not None:
-            print("ERROR: The fencing-topology container was not deleted from the CIB")
-            return False
-        return self.remove_rsc('topology-sbd')
+        return True
 
     def configuration_edit_tabs_open(self):
         '''

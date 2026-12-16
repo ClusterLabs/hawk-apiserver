@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -56,7 +57,7 @@ func TestNodeFieldsReplaceSection(t *testing.T) {
 		require.Equal(t, "n1", node)
 		calls = append(calls, change)
 		return nil
-	})
+	}, nil)
 	require.Equal(t, 200, response.Code, response.Body.String())
 	require.Len(t, calls, 2)
 	require.Equal(t, crmsh.AttributeDelete, calls[0].Action)
@@ -78,6 +79,9 @@ func TestBatchNodeFields(t *testing.T) {
 					require.False(t, live, "Node editing must never execute commands against the live CIB")
 					if name == "cibadmin" && reflect.DeepEqual(args, []string{"-Ql"}) {
 						return []byte(fixture), nil
+					}
+					if name == "cibadmin" && len(args) > 0 && args[0] == "--delete" {
+						return nil, nil
 					}
 					if name == "crm" {
 						return nil, nil
@@ -107,7 +111,12 @@ func TestBatchNodeFields(t *testing.T) {
 				*calls = nil
 				response = batchTestRequest(backend, "POST", "node/"+section+"/submit", `{"CibObject":"n1","nvpair":[]}`)
 				require.Equal(t, 200, response.Code, response.Body.String())
-				require.Equal(t, "delete", (*calls)[1].args[3])
+				if section == "utilizations" {
+					require.Equal(t, "cibadmin", (*calls)[1].name)
+					require.Equal(t, []string{"--delete", "--xpath", "/cib/configuration/nodes/node[@id='1']/utilization"}, (*calls)[1].args)
+				} else {
+					require.Equal(t, "delete", (*calls)[1].args[3])
+				}
 				require.Len(t, *calls, 2)
 			})
 		}
@@ -128,4 +137,25 @@ func TestBatchNodeInvalidRequests(t *testing.T) {
 	response := batchTestRequest(backend, "GET", "node/utilizations/submit", "")
 	require.Equal(t, 405, response.Code)
 	require.Empty(t, *calls)
+}
+
+func TestLiveNodeUtilizationRemovesEmptyContainer(t *testing.T) {
+	calls := filepath.Join(t.TempDir(), "calls")
+	t.Setenv("NODE_TEST_CALLS", calls)
+	installFakeCibadmin(t, `#!/bin/sh
+printf '%s\n' "$*" >> "$NODE_TEST_CALLS"
+if [ "$1" = "-Ql" ]; then
+ cat <<'XML'
+<cib><configuration><nodes><node id="1" uname="n1"><instance_attributes id="attrs"><nvpair id="site" name="site" value="keep"/></instance_attributes><utilization id="util"><nvpair id="foo" name="foo" value="bar"/></utilization></node><node id="2" uname="n2"><utilization id="other"><nvpair name="cpu" value="1"/></utilization></node></nodes></configuration></cib>
+XML
+fi
+`)
+	response := httptest.NewRecorder()
+	request := httptest.NewRequest("POST", "/api/cib/node/utilizations/submit", strings.NewReader(`{"CibObject":"n1","nvpair":[]}`))
+	request.Header.Set("Content-Type", "application/json")
+	SubmitNodeUtilizations(response, request)
+	require.Equal(t, 200, response.Code, response.Body.String())
+	data, err := os.ReadFile(calls)
+	require.NoError(t, err)
+	require.Equal(t, "-Ql\n--delete --xpath /cib/configuration/nodes/node[@id='1']/utilization\n", string(data))
 }
