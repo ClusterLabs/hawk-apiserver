@@ -168,57 +168,87 @@ def run_troubleshooting_batch(args, browser, results, ssh, test_version):
 def run_configuration_batch(args, browser, results, ssh, test_version):
     """Run configuration tests in batch mode in dependency order."""
     primitive = 'cool_primitive'
+    renamed_primitive = 'dummy_primitive'
     group = 'cool_group'
     clone = 'cool_clone'
+    tag = 'fencing-sbd-tag'
+    renamed_tag = 'dummy_primitive-tag'
+    alert = 'dummy-alert'
+    renamed_alert = 'renamed-alert'
+    location = 'fencing-sbd-location'
+    renamed_location = 'renamed-location'
+    colocation = 'cool_colocation'
     browser.test('configuration_batch_resources_primitive_add', results, primitive, ssh)
     browser.test('configuration_batch_edit_resources_primitive_update', results, primitive, ssh)
-    browser.test('configuration_batch_edit_resources_primitive_rename', results, primitive, ssh)
+    browser.test('configuration_batch_edit_resources_primitive_rename', results, primitive, renamed_primitive, ssh)
     browser.test('configuration_batch_resources_group_add', results, group, ssh)
     browser.test('configuration_batch_edit_resources_group_delete', results, group, ssh)
     browser.test('configuration_batch_resources_clone_add', results, clone, ssh)
     browser.test('configuration_batch_edit_resources_clone_delete', results, clone, ssh)
+    browser.test('configuration_batch_resources_tag_add', results, tag, ssh)
+    browser.test('configuration_batch_edit_tags_tag_update', results, tag, ssh)
+    browser.test('configuration_batch_edit_tags_tag_rename', results, tag, renamed_tag, ssh)
+    browser.test('configuration_batch_edit_tags_tag_delete', results, renamed_tag, ssh)
+    browser.test('configuration_batch_resources_alert_add', results, alert, ssh)
+    browser.test('configuration_batch_edit_alerts_alert_update', results, alert, ssh)
+    browser.test('configuration_batch_edit_alerts_alert_rename', results, alert, renamed_alert, ssh)
+    browser.test('configuration_batch_edit_alerts_alert_delete', results, renamed_alert, ssh)
+    browser.test('configuration_batch_edit_fencing_level_add', results, ssh)
+    browser.test('configuration_batch_edit_fencing_level_update', results, ssh)
+    browser.test('configuration_batch_edit_fencing_level_delete', results, ssh)
+    browser.test('configuration_batch_constraints_location_add', results, location, ssh)
+    browser.test('configuration_batch_edit_constraints_location_update', results, location, ssh)
+    browser.test('configuration_batch_edit_constraints_location_rename', results, location, renamed_location, ssh)
+    browser.test('configuration_batch_edit_constraints_location_delete', results, renamed_location, ssh)
+    browser.test('configuration_batch_constraints_colocation_add', results, colocation, renamed_primitive, ssh)
+    browser.test('configuration_batch_edit_constraints_colocation_delete', results, colocation, ssh)
+    browser.test('configuration_batch_edit_node_utilization_add', results, ssh)
+    browser.test('configuration_batch_edit_node_utilization_delete', results, ssh)
 
 
 def run_configuration(args, browser, results, ssh, test_version):
     """Run configuration tests in dependency order."""
     primitive = 'cool_primitive'
+    renamed_primitive = 'dummy_primitive'
     clone = 'cool_clone'
     group = 'cool_group'
     tag = 'fencing-sbd-tag'
+    renamed_tag = 'dummy_primitive-tag'
     alert = 'dummy-alert'
+    renamed_alert = 'renamed-alert'
     location = 'fencing-sbd-location'
+    renamed_location = 'renamed-location'
     colocation = 'cool_colocation'
     order = 'cool_order'
     browser.test('configuration_resources_primitive_add', results, primitive, 'Stopped')
     browser.test('configuration_edit_resources_primitive_update', results, primitive)
-    browser.test('configuration_edit_resources_primitive_rename', results, primitive)
+    browser.test('configuration_edit_resources_primitive_rename', results, primitive, renamed_primitive)
     browser.test('configuration_resources_group_add', results, group)
     browser.test('configuration_edit_resources_group_delete', results, group)
     browser.test('configuration_resources_clone_add', results, clone)
     browser.test('configuration_edit_resources_clone_delete', results, clone)
     browser.test('configuration_resources_tag_add', results, tag)
     browser.test('configuration_edit_tags_tag_update', results, tag)
-    browser.test('configuration_edit_tags_tag_rename', results, tag)
-    browser.test('configuration_edit_tags_tag_delete', results, 'dummy_primitive-tag')
+    browser.test('configuration_edit_tags_tag_rename', results, tag, renamed_tag)
+    browser.test('configuration_edit_tags_tag_delete', results, renamed_tag)
     browser.test('configuration_resources_alert_add', results, alert)
     browser.test('configuration_edit_alerts_alert_update', results, alert)
-    browser.test('configuration_edit_alerts_alert_rename', results, alert)
-    browser.test('configuration_edit_alerts_alert_delete', results, 'renamed-alert')
+    browser.test('configuration_edit_alerts_alert_rename', results, alert, renamed_alert)
+    browser.test('configuration_edit_alerts_alert_delete', results, renamed_alert)
     browser.test('configuration_edit_fencing_level_add', results, ssh)
     browser.test('configuration_edit_fencing_level_update', results)
     browser.test('configuration_edit_fencing_level_delete', results, ssh)
     browser.test('configuration_constraints_location_add', results, location, ssh)
     browser.test('configuration_edit_constraints_location_update', results, location)
-    browser.test('configuration_edit_constraints_location_rename', results, location)
-    browser.test('configuration_edit_constraints_location_delete', results, 'renamed-location')
-    primitive = 'dummy_primitive'
-    browser.test('configuration_constraints_colocation_add', results, colocation, primitive)
+    browser.test('configuration_edit_constraints_location_rename', results, location, renamed_location)
+    browser.test('configuration_edit_constraints_location_delete', results, renamed_location)
+    browser.test('configuration_constraints_colocation_add', results, colocation, renamed_primitive)
     browser.test('configuration_edit_constraints_colocation_delete', results, colocation)
     browser.test('configuration_edit_node_utilization_add', results, ssh)
     browser.test('configuration_edit_node_utilization_delete', results, ssh)
-    browser.test('configuration_constraints_order_add', results, order, primitive)
+    browser.test('configuration_constraints_order_add', results, order, renamed_primitive)
     browser.test('configuration_edit_constraints_order_delete', results, order)
-    browser.test('configuration_edit_resources_primitive_delete', results, primitive)
+    browser.test('configuration_edit_resources_primitive_delete', results, renamed_primitive)
     browser.test('configuration_wizards_basic_health', results)
     browser.test('configuration_wizards_basic_email', results)
     browser.test('configuration_wizards_basic_email_cleanup', results)
