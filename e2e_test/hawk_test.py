@@ -89,19 +89,20 @@ def parse_args():
     parser.add_argument('--xvfb', action='store_true',
                         help='Use Xvfb. Headless mode')
     parser.add_argument('--all', action='store_true',
-                        help='Run all three test groups')
+                        help='Run all six live and batch test groups')
     parser.add_argument('--monitoring', action='store_true',
                         help='Run monitoring tests with their setup and cleanup')
     parser.add_argument('--troubleshooting', action='store_true',
                         help='Run troubleshooting tests')
     parser.add_argument('--configuration', action='store_true',
                         help='Run configuration tests')
-    parser.add_argument('--batch', action='store_true',
-                        help='Run the selected test groups in batch mode')
-    args = parser.parse_args()
-    if args.batch and not (args.monitoring or args.troubleshooting or args.configuration):
-        parser.error('--batch requires --monitoring, --troubleshooting or --configuration')
-    return args
+    parser.add_argument('--monitoring-batch', action='store_true',
+                        help='Run monitoring tests in batch mode')
+    parser.add_argument('--troubleshooting-batch', action='store_true',
+                        help='Run troubleshooting tests in batch mode')
+    parser.add_argument('--configuration-batch', action='store_true',
+                        help='Run configuration tests in batch mode')
+    return parser.parse_args()
 
 
 def run_monitoring(args, browser, results, ssh, test_version):
@@ -400,54 +401,51 @@ def main():
                              browser=args.browser, headless=args.xvfb,
                              version=test_version)
 
-    groups = ('monitoring', 'troubleshooting', 'configuration')
-    selected_groups = [group for group in groups if getattr(args, group)]
-    if args.all or not selected_groups:
-        selected_groups = list(groups)
+    runners = {'monitoring': run_monitoring,
+               'monitoring_batch': run_monitoring_batch,
+               'troubleshooting': run_troubleshooting,
+               'troubleshooting_batch': run_troubleshooting_batch,
+               'configuration': run_configuration,
+               'configuration_batch': run_configuration_batch}
+    selected_groups = [group for group in runners if getattr(args, group)]
+    if args.all:
+        selected_groups = list(runners)
+    elif not selected_groups:
+        selected_groups = ['monitoring', 'troubleshooting', 'configuration']
 
     selected_tests = set()
     if 'monitoring' in selected_groups:
-        if args.batch:
-            selected_tests.update(name for name in results.my_tests
-                                  if name.startswith('monitoring_batch_'))
-            selected_tests.add('verify_fencing_in_maintenance')
-            selected_tests.add('verify_node_maintenance')
-            selected_tests.add('verify_primitive')
-            selected_tests.add('verify_primitive_removed')
-            selected_tests.add('monitoring_status_node_details')
-            selected_tests.add('monitoring_status_node_recent_events')
-        else:
-            selected_tests.update(name for name in results.my_tests
-                                  if name.startswith(('monitoring_', 'verify_'))
-                                  and not name.startswith(('monitoring_batch_', 'verify_batch_')))
-            selected_tests.discard('monitoring_status_node_fence')
-            selected_tests.add('configuration_resources_primitive_add')
+        selected_tests.update(name for name in results.my_tests
+                              if name.startswith(('monitoring_', 'verify_'))
+                              and not name.startswith(('monitoring_batch_', 'verify_batch_')))
+        selected_tests.discard('monitoring_status_node_fence')
+        selected_tests.add('configuration_resources_primitive_add')
+    if 'monitoring_batch' in selected_groups:
+        selected_tests.update(name for name in results.my_tests
+                              if name.startswith('monitoring_batch_'))
+        selected_tests.update(('verify_fencing_in_maintenance', 'verify_node_maintenance',
+                               'verify_primitive', 'verify_primitive_removed',
+                               'monitoring_status_node_details', 'monitoring_status_node_recent_events'))
     if 'troubleshooting' in selected_groups:
-        if args.batch:
-            selected_tests.add('troubleshooting_batch_command_log_open')
-        else:
-            selected_tests.update(name for name in results.my_tests
-                                  if name.startswith('troubleshooting_')
-                                  and not name.startswith('troubleshooting_batch_'))
+        selected_tests.update(name for name in results.my_tests
+                              if name.startswith('troubleshooting_')
+                              and not name.startswith('troubleshooting_batch_'))
+    if 'troubleshooting_batch' in selected_groups:
+        selected_tests.add('troubleshooting_batch_command_log_open')
     if 'configuration' in selected_groups:
-        if args.batch:
-            selected_tests.update(name for name in results.my_tests
-                                  if name.startswith('configuration_batch_'))
-        else:
-            selected_tests.update(name for name in results.my_tests
-                                  if name.startswith('configuration_')
-                                  and not name.startswith('configuration_batch_'))
-            selected_tests.add('monitoring_status_node_fence')
+        selected_tests.update(name for name in results.my_tests
+                              if name.startswith('configuration_')
+                              and not name.startswith('configuration_batch_'))
+        selected_tests.add('monitoring_status_node_fence')
+    if 'configuration_batch' in selected_groups:
+        selected_tests.update(name for name in results.my_tests
+                              if name.startswith('configuration_batch_'))
     for name in results.my_tests:
         if name not in selected_tests:
             results.set_test_status(name, 'skipped')
 
-    runners = {'monitoring': run_monitoring_batch if args.batch else run_monitoring,
-               'troubleshooting': run_troubleshooting_batch if args.batch else run_troubleshooting,
-               'configuration': run_configuration_batch if args.batch else run_configuration}
     for group in selected_groups:
-        mode = "batch " if args.batch else ""
-        print(f"Running {mode}{group} tests")
+        print(f"Running {group.replace('_', ' ')} tests")
         runners[group](args, browser, results, ssh, test_version)
 
     # Save results if run with -r or --results

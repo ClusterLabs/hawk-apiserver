@@ -43,7 +43,7 @@ jobs:
           - name: monitoring
             args: --monitoring
           - name: monitoring batch
-            args: --monitoring --batch
+            args: --monitoring-batch
           - name: troubleshooting
             args: --troubleshooting
           - name: configuration
