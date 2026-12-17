@@ -20,6 +20,8 @@ from hawk_test_ssh import HawkTestSSH
 
 
 BIG_TIMEOUT = 6
+# Initialized once by hawk_test.main before running tests.
+NODE_NAME = ""
 
 
 # Error messages
@@ -421,12 +423,9 @@ class HawkTestDriver:
             return False
         try:
             def live_maintenance_matches(driver):
-                _, stdout, stderr = ssh.ssh.exec_command('cibadmin --query')
-                cib = stdout.read().decode()
-                if stdout.channel.recv_exit_status() != 0:
-                    print(f"ERROR: Couldn't verify applied maintenance: {stderr.read().decode()}")
+                root = ssh.get_cib()
+                if root is None:
                     return False
-                root = ET.fromstring(cib)
                 resource = root.find('.//configuration/resources//primitive[@id="fencing-sbd"]')
                 if resource is None:
                     resource = root.find('.//configuration/resources//primitive[@id="stonith-sbd"]')
@@ -466,19 +465,13 @@ class HawkTestDriver:
         """Apply the staged utilization change and verify it on the live node."""
         if not self._review_and_apply_batch('foo=bar'):
             return False
-        node = ssh.get_cluster_conf_ssh_output('crm_node --name')
-        if not node:
-            return False
 
         def live_utilization_matches(driver):
-            _, stdout, stderr = ssh.ssh.exec_command('cibadmin --query')
-            cib = stdout.read().decode()
-            if stdout.channel.recv_exit_status() != 0:
-                print(f"ERROR: Couldn't verify applied utilization: {stderr.read().decode()}")
+            root = ssh.get_cib()
+            if root is None:
                 return False
-            root = ET.fromstring(cib)
             current = next((item for item in root.findall('./configuration/nodes/node')
-                            if item.get('uname') == node.strip()), None)
+                            if item.get('uname') == NODE_NAME), None)
             if current is None:
                 return False
             pair = current.find('./utilization/nvpair[@name="foo"]')
@@ -497,7 +490,7 @@ class HawkTestDriver:
         print("TEST: monitoring_batch_status_node_utilization_add")
         if not self._enter_batch_mode():
             return False
-        if not self._open_status_node_editor(ssh):
+        if not self._open_status_node_editor():
             return False
         if not self.driver.current_url.split('?', 1)[0].endswith('/edit') or '/cib/hacluster/nodes/' not in self.driver.current_url:
             print("ERROR: The batch node editor did not open")
@@ -514,7 +507,7 @@ class HawkTestDriver:
         print("TEST: monitoring_batch_status_node_utilization_delete")
         if not self._enter_batch_mode():
             return False
-        if not self._open_status_node_editor(ssh):
+        if not self._open_status_node_editor():
             return False
         if not self.driver.current_url.split('?', 1)[0].endswith('/edit') or '/cib/hacluster/nodes/' not in self.driver.current_url:
             print("ERROR: The batch node editor did not open")
@@ -531,19 +524,13 @@ class HawkTestDriver:
         expected = 'true' if enabled else 'false'
         if not self._review_and_apply_batch('maintenance=' + expected):
             return False
-        node = ssh.get_cluster_conf_ssh_output('crm_node --name')
-        if not node:
-            return False
 
         def live_maintenance_matches(driver):
-            _, stdout, stderr = ssh.ssh.exec_command('cibadmin --query')
-            cib = stdout.read().decode()
-            if stdout.channel.recv_exit_status() != 0:
-                print(f"ERROR: Couldn't verify applied node maintenance: {stderr.read().decode()}")
+            root = ssh.get_cib()
+            if root is None:
                 return False
-            root = ET.fromstring(cib)
             current = next((item for item in root.findall('./configuration/nodes/node')
-                            if item.get('uname') == node.strip()), None)
+                            if item.get('uname') == NODE_NAME), None)
             if current is None:
                 return False
             pair = current.find('./instance_attributes/nvpair[@name="maintenance"]')
@@ -582,12 +569,9 @@ class HawkTestDriver:
             return False
 
         def live_resource_matches(driver):
-            _, stdout, stderr = ssh.ssh.exec_command('cibadmin --query')
-            cib = stdout.read().decode()
-            if stdout.channel.recv_exit_status() != 0:
-                print(f"ERROR: Couldn't verify applied resource: {stderr.read().decode()}")
+            root = ssh.get_cib()
+            if root is None:
                 return False
-            root = ET.fromstring(cib)
             ids = {item.get('id') for item in root.findall(f'./configuration/resources//{resource_type}')}
             return ((resource in ids) == present and (previous is None or previous not in ids))
 
@@ -628,12 +612,9 @@ class HawkTestDriver:
             return False
 
         def utilization_matches(driver):
-            _, stdout, stderr = ssh.ssh.exec_command('cibadmin --query')
-            cib = stdout.read().decode()
-            if stdout.channel.recv_exit_status() != 0:
-                print(f"ERROR: Couldn't verify primitive utilization: {stderr.read().decode()}")
+            root = ssh.get_cib()
+            if root is None:
                 return False
-            root = ET.fromstring(cib)
             value = root.find(
                 f'./configuration/resources//primitive[@id="{primitive}"]/utilization/nvpair[@name="foo"]')
             return value is not None and value.get('value') == 'bar'
@@ -735,12 +716,9 @@ class HawkTestDriver:
             return False
 
         def tag_matches(driver):
-            _, stdout, stderr = ssh.ssh.exec_command('cibadmin --query')
-            cib = stdout.read().decode()
-            if stdout.channel.recv_exit_status() != 0:
-                print(f"ERROR: Couldn't verify applied tag: {stderr.read().decode()}")
+            root = ssh.get_cib()
+            if root is None:
                 return False
-            root = ET.fromstring(cib)
             item = root.find(f'./configuration/tags/tag[@id="{tag}"]')
             if previous is not None and root.find(f'./configuration/tags/tag[@id="{previous}"]') is not None:
                 return False
@@ -799,12 +777,9 @@ class HawkTestDriver:
             return False
 
         def alert_matches(driver):
-            _, stdout, stderr = ssh.ssh.exec_command('cibadmin --query')
-            cib = stdout.read().decode()
-            if stdout.channel.recv_exit_status() != 0:
-                print(f"ERROR: Couldn't verify applied alert: {stderr.read().decode()}")
+            root = ssh.get_cib()
+            if root is None:
                 return False
-            root = ET.fromstring(cib)
             item = root.find(f'./configuration/alerts/alert[@id="{alert}"]')
             if previous is not None and root.find(f'./configuration/alerts/alert[@id="{previous}"]') is not None:
                 return False
@@ -856,23 +831,18 @@ class HawkTestDriver:
         """Review the topology diff and verify the applied level or its removal."""
         if not self._review_and_apply_batch('topology-sbd'):
             return False
-        node = ssh.get_cluster_conf_ssh_output('crm_node --name')
-        if not node:
-            return False
 
         def fencing_matches(driver):
-            _, stdout, stderr = ssh.ssh.exec_command('cibadmin --query')
-            cib = stdout.read().decode()
-            if stdout.channel.recv_exit_status() != 0:
-                print(f"ERROR: Couldn't verify applied topology: {stderr.read().decode()}")
+            root = ssh.get_cib()
+            if root is None:
                 return False
-            topology = ET.fromstring(cib).find('./configuration/fencing-topology')
+            topology = root.find('./configuration/fencing-topology')
             if index is None:
                 return topology is None
             if topology is None:
                 return False
             levels = topology.findall('fencing-level')
-            return (len(levels) == 1 and levels[0].get('target') == node.strip()
+            return (len(levels) == 1 and levels[0].get('target') == NODE_NAME
                     and levels[0].get('index') == index and levels[0].get('devices') == 'topology-sbd')
 
         try:
@@ -888,7 +858,7 @@ class HawkTestDriver:
         print(f"TEST: configuration_batch_constraints_location_add: Create {location}")
         if not self._enter_batch_mode():
             return False
-        if not self.configuration_constraints_location_add(location, ssh):
+        if not self.configuration_constraints_location_add(location):
             return False
         return self._apply_batch_location(ssh, '+location ' + location, location, 'INFINITY')
 
@@ -924,24 +894,18 @@ class HawkTestDriver:
         """Review and apply a location change, then verify its live configuration."""
         if not self._review_and_apply_batch(expected_change):
             return False
-        node = ssh.get_cluster_conf_ssh_output('crm_node --name')
-        if not node:
-            return False
 
         def location_matches(driver):
-            _, stdout, stderr = ssh.ssh.exec_command('cibadmin --query')
-            cib = stdout.read().decode()
-            if stdout.channel.recv_exit_status() != 0:
-                print(f"ERROR: Couldn't verify applied location: {stderr.read().decode()}")
+            root = ssh.get_cib()
+            if root is None:
                 return False
-            root = ET.fromstring(cib)
             item = root.find(f'./configuration/constraints/rsc_location[@id="{location}"]')
             if previous is not None and root.find(f'./configuration/constraints/rsc_location[@id="{previous}"]') is not None:
                 return False
             if not present:
                 return item is None
             return (item is not None and item.get('rsc') == 'fencing-sbd'
-                    and item.get('node') == node.strip() and item.get('score') == score)
+                    and item.get('node') == NODE_NAME and item.get('score') == score)
 
         try:
             WebDriverWait(self.driver, 60 * self.timeout_scale).until(location_matches)
@@ -975,12 +939,10 @@ class HawkTestDriver:
             return False
 
         def colocation_matches(driver):
-            _, stdout, stderr = ssh.ssh.exec_command('cibadmin --query')
-            cib = stdout.read().decode()
-            if stdout.channel.recv_exit_status() != 0:
-                print(f"ERROR: Couldn't verify applied colocation: {stderr.read().decode()}")
+            root = ssh.get_cib()
+            if root is None:
                 return False
-            item = ET.fromstring(cib).find(f'./configuration/constraints/rsc_colocation[@id="{colocation}"]')
+            item = root.find(f'./configuration/constraints/rsc_colocation[@id="{colocation}"]')
             if not present:
                 return item is None
             if item is None or item.get('score') != 'INFINITY':
@@ -1007,7 +969,7 @@ class HawkTestDriver:
         print("TEST: configuration_batch_edit_node_utilization_add")
         if not self._enter_batch_mode():
             return False
-        if not self.configuration_edit_node_utilization_add(ssh):
+        if not self.configuration_edit_node_utilization_add():
             return False
         return self._apply_batch_node_utilization(ssh, True)
 
@@ -1016,9 +978,507 @@ class HawkTestDriver:
         print("TEST: configuration_batch_edit_node_utilization_delete")
         if not self._enter_batch_mode():
             return False
-        if not self.configuration_edit_node_utilization_delete(ssh):
+        if not self.configuration_edit_node_utilization_delete():
             return False
         return self._apply_batch_node_utilization(ssh, False)
+
+    def configuration_batch_constraints_order_add(self, order, primitive, ssh):
+        """Create the order in batch mode, review it and apply it."""
+        print(f"TEST: configuration_batch_constraints_order_add: Create {order}")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_constraints_order_add(order, primitive):
+            return False
+        return self._apply_batch_order(ssh, '+order ' + order, order, primitive)
+
+    def configuration_batch_edit_constraints_order_delete(self, order, ssh):
+        """Delete the order through the batch Constraints table and apply it."""
+        print(f"TEST: configuration_batch_edit_constraints_order_delete: Delete {order}")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_edit_constraints_order_delete(order):
+            return False
+        return self._apply_batch_order(ssh, '-order ' + order, order, present=False)
+
+    def _apply_batch_order(self, ssh, expected_change, order, primitive=None, present=True):
+        """Review and apply an order change and verify its live resources and actions."""
+        if not self._review_and_apply_batch(expected_change):
+            return False
+
+        def order_matches(driver):
+            root = ssh.get_cib()
+            if root is None:
+                return False
+            item = root.find(f'./configuration/constraints/rsc_order[@id="{order}"]')
+            if not present:
+                return item is None
+            if item is None or item.get('kind', 'Mandatory') != 'Mandatory' or item.get('symmetrical', 'true') != 'true':
+                return False
+            if item.get('first') is not None:
+                resources = [(item.get('first'), item.get('first-action', 'start')),
+                             (item.get('then'), item.get('then-action', 'start'))]
+            else:
+                resources = [(ref.get('id'), resource_set.get('action', 'start'))
+                             for resource_set in item.findall('resource_set')
+                             for ref in resource_set.findall('resource_ref')]
+            return resources == [(primitive, 'start'), ('fencing-sbd', 'start')]
+
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(order_matches)
+        except TimeoutException:
+            print(f"ERROR: Batch change for order [{order}] was not applied to the live CIB")
+            return False
+        print(f"INFO: Batch change for order [{order}] was applied to the live CIB")
+        return True
+
+    def configuration_batch_edit_resources_primitive_delete(self, primitive, ssh):
+        """Delete the stopped primitive through the batch Resources table and apply it."""
+        print(f"TEST: configuration_batch_edit_resources_primitive_delete: Delete {primitive}")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_edit_resources_primitive_delete(primitive):
+            return False
+        return self._apply_batch_resource(ssh, '-primitive ' + primitive, primitive, present=False)
+
+    def configuration_batch_wizards_basic_email(self, ssh):
+        """Run the E-Mail wizard in batch mode, review it and apply it."""
+        print("TEST: configuration_batch_wizards_basic_email")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_basic_email():
+            return False
+        return self._apply_batch_email(ssh, True)
+
+    def configuration_batch_wizards_basic_email_cleanup(self, ssh):
+        """Remove the E-Mail clone and primitive in batch mode and apply it."""
+        print("TEST: configuration_batch_wizards_basic_email_cleanup")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_basic_email_cleanup():
+            return False
+        return self._apply_batch_email(ssh, False)
+
+    def _apply_batch_email(self, ssh, present):
+        """Review the E-Mail resources and verify the applied clone and primitive."""
+        if not self._review_and_apply_batch(('+primitive ' if present else '-primitive ') + 'email1'):
+            return False
+
+        def email_matches(driver):
+            root = ssh.get_cib()
+            if root is None:
+                return False
+            resources = root.find('./configuration/resources')
+            clone = resources.find('./clone[@id="c-email1"]')
+            primitive = resources.find('.//primitive[@id="email1"]')
+            if not present:
+                return clone is None and primitive is None
+            if clone is None or primitive is None or clone.find('./primitive[@id="email1"]') is None:
+                return False
+            params = {pair.get('name'): pair.get('value')
+                      for pair in primitive.findall('./instance_attributes/nvpair')}
+            return (primitive.get('type') == 'MailTo' and params.get('email') == 'mail1@suse.de'
+                    and params.get('subject') == 'Subject1')
+
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(email_matches)
+        except TimeoutException:
+            print("ERROR: The batch E-Mail resource change was not applied to the live CIB")
+            return False
+        print("INFO: The batch E-Mail resource change was applied to the live CIB")
+        return True
+
+    def configuration_batch_wizards_basic_virtual_ip(self, virtual_ip, ssh):
+        """Stage the Virtual IP wizard, apply it and connect through the new address."""
+        print("TEST: configuration_batch_wizards_basic_virtual_ip")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_basic_virtual_ip(virtual_ip, check_connection=False):
+            return False
+        if not self._apply_batch_resource(ssh, '+primitive vip', 'vip'):
+            return False
+        return self._check_virtual_ip_connection(virtual_ip.split('/')[0])
+
+    def configuration_batch_wizards_basic_virtual_ip_cleanup(self, ssh):
+        """Stop and remove the virtual IP in batch mode, then apply its removal."""
+        print("TEST: configuration_batch_wizards_basic_virtual_ip_cleanup")
+        if not self._enter_batch_mode():
+            return False
+        if not self._stop_resource('vip'):
+            return False
+        if not self.configuration_wizards_basic_virtual_ip_cleanup():
+            return False
+        return self._apply_batch_resource(ssh, '-primitive vip', 'vip', present=False)
+
+    def configuration_batch_wizards_db_mysql(self, ssh):
+        """Run the MySQL wizard in batch mode, review it and apply it."""
+        print("TEST: configuration_batch_wizards_db_mysql")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_db_mysql():
+            return False
+        return self._apply_batch_resource(ssh, '+primitive mysql1', 'mysql1')
+
+    def configuration_batch_wizards_db_mysql_cleanup(self, ssh):
+        """Stop and remove the MySQL resource in batch mode and apply its removal."""
+        print("TEST: configuration_batch_wizards_db_mysql_cleanup")
+        if not self._enter_batch_mode():
+            return False
+        if not self._stop_resource('mysql1'):
+            return False
+        if not self.configuration_wizards_db_mysql_cleanup():
+            return False
+        return self._apply_batch_resource(ssh, '-primitive mysql1', 'mysql1', present=False)
+
+    def configuration_batch_wizards_db_db2(self, ssh):
+        """Run the DB2 wizard in batch mode, review it and apply it."""
+        print("TEST: configuration_batch_wizards_db_db2")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_db_db2():
+            return False
+        return self._apply_batch_db2(ssh, True)
+
+    def configuration_batch_wizards_db_db2_cleanup(self, ssh):
+        """Stop and remove the DB2 group and primitives in batch mode and apply it."""
+        print("TEST: configuration_batch_wizards_db_db2_cleanup")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_db_db2_cleanup():
+            return False
+        return self._apply_batch_db2(ssh, False)
+
+    def _apply_batch_db2(self, ssh, present):
+        """Review the DB2 resources and verify the applied group and its members."""
+        if not self._review_and_apply_batch(('+group ' if present else '-group ') + 'g-db2-database'):
+            return False
+
+        def db2_matches(driver):
+            root = ssh.get_cib()
+            if root is None:
+                return False
+            resources = root.find('./configuration/resources')
+            group = resources.find('./group[@id="g-db2-database"]')
+            members = ['db2-virtual-ip', 'db2-fs', 'db2-database']
+            if not present:
+                return group is None and not any(
+                    resources.find(f'.//primitive[@id="{member}"]') is not None for member in members)
+            return group is not None and [item.get('id') for item in group.findall('primitive')] == members
+
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(db2_matches)
+        except TimeoutException:
+            print("ERROR: The batch DB2 resource change was not applied to the live CIB")
+            return False
+        print("INFO: The batch DB2 resource change was applied to the live CIB")
+        return True
+
+    def configuration_batch_wizards_db_oracle(self, ssh):
+        """Run the Oracle wizard in batch mode, review it and apply it."""
+        print("TEST: configuration_batch_wizards_db_oracle")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_db_oracle():
+            return False
+        return self._apply_batch_oracle(ssh, True)
+
+    def configuration_batch_wizards_db_oracle_cleanup(self, ssh):
+        """Stop and remove the Oracle resources in batch mode and apply it."""
+        print("TEST: configuration_batch_wizards_db_oracle_cleanup")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_db_oracle_cleanup():
+            return False
+        return self._apply_batch_oracle(ssh, False)
+
+    def _apply_batch_oracle(self, ssh, present):
+        """Review the Oracle diff and verify both resources and constraint cleanup."""
+        if not self._review_and_apply_batch(('+primitive ' if present else '-primitive ') + 'oracle'):
+            return False
+
+        def oracle_matches(driver):
+            root = ssh.get_cib()
+            if root is None:
+                return False
+            resources = root.find('./configuration/resources')
+            database = resources.find('.//primitive[@id="oracle"]')
+            listener = resources.find('.//primitive[@id="lsn-oracle"]')
+            if present:
+                return database is not None and listener is not None
+            references = ('rsc', 'with-rsc', 'first', 'then')
+            constraints_remain = any(
+                item.get(attribute) in ('oracle', 'lsn-oracle')
+                for item in root.findall('./configuration/constraints//*') for attribute in references)
+            resource_sets_remain = any(
+                item.get('id') in ('oracle', 'lsn-oracle')
+                for item in root.findall('./configuration/constraints//resource_ref'))
+            return database is None and listener is None and not constraints_remain and not resource_sets_remain
+
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(oracle_matches)
+        except TimeoutException:
+            print("ERROR: The batch Oracle resource change was not applied to the live CIB")
+            return False
+        print("INFO: The batch Oracle resource change was applied to the live CIB")
+        return True
+
+    def configuration_batch_wizards_fencing_libvirt(self, ssh):
+        """Run the libvirt fencing wizard in batch mode, review it and apply it."""
+        print("TEST: configuration_batch_wizards_fencing_libvirt")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_fencing_libvirt():
+            return False
+        resource = f'stonith-libvirt-{NODE_NAME}'
+        return self._apply_batch_resource(ssh, '+primitive ' + resource, resource)
+
+    def configuration_batch_wizards_fencing_libvirt_cleanup(self, ssh):
+        """Stop and remove the libvirt fencing device in batch mode and apply it."""
+        print("TEST: configuration_batch_wizards_fencing_libvirt_cleanup")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_fencing_libvirt_cleanup():
+            return False
+        resource = f'stonith-libvirt-{NODE_NAME}'
+        return self._apply_batch_resource(ssh, '-primitive ' + resource, resource, present=False)
+
+    def configuration_batch_wizards_fencing_sbd(self, ssh):
+        """Run the SBD wizard in batch mode, review it and apply it."""
+        print("TEST: configuration_batch_wizards_fencing_sbd")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_fencing_sbd():
+            return False
+        return self._apply_batch_resource(ssh, '+primitive sbd-fencing', 'sbd-fencing')
+
+    def configuration_batch_wizards_fencing_sbd_cleanup(self, ssh):
+        """Stop and remove the SBD device in batch mode and apply its removal."""
+        print("TEST: configuration_batch_wizards_fencing_sbd_cleanup")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_fencing_sbd_cleanup():
+            return False
+        return self._apply_batch_resource(ssh, '-primitive sbd-fencing', 'sbd-fencing', present=False)
+
+    def configuration_batch_wizards_fencing_vcenter_rest(self, ssh):
+        """Run the vCenter REST wizard in batch mode, review it and apply it."""
+        print("TEST: configuration_batch_wizards_fencing_vcenter_rest")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_fencing_vcenter_rest(ssh):
+            return False
+        resource = f'vcenter-fencing-{NODE_NAME}'
+        return self._apply_batch_resource(ssh, '+primitive ' + resource, resource)
+
+    def configuration_batch_cluster_fencing_disable(self, ssh):
+        """Disable fencing through batch Apply before removing the test device."""
+        print("TEST: configuration_batch_cluster_fencing_disable")
+        if not self._enter_batch_mode():
+            return False
+        self.click_if_major_version("15", 'configuration')
+        self.check_and_click_by_xpath("Click on Cluster Configuration", [Xpath.HREF_CRM_CONFIG_EDIT])
+        if not self.test_status:
+            return False
+        try:
+            value = WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                EC.element_to_be_clickable((By.NAME, 'crm_config[crm_config][fencing-enabled]')))
+            if value.tag_name == 'select':
+                Select(value).select_by_value('false')
+            else:
+                self.fill_value('crm_config[crm_config][fencing-enabled]', 'false')
+            self.check_and_click_by_xpath("Cannot disable fencing", [Xpath.RSC_OK_SUBMIT])
+            if not self.test_status or not self.verify_success():
+                return False
+            self.driver.refresh()
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                lambda driver: driver.find_element(By.NAME, 'crm_config[crm_config][fencing-enabled]')
+                .get_attribute('value') == 'false')
+        except TimeoutException:
+            print("ERROR: Cluster Configuration did not save fencing-enabled=false")
+            return False
+        if not self._review_and_apply_batch('fencing-enabled=false'):
+            return False
+        root = ssh.get_cib()
+        if root is None:
+            return False
+        properties = root.findall('./configuration/crm_config/cluster_property_set/nvpair')
+        if not any(prop.get('name') == 'fencing-enabled' and prop.get('value') == 'false' for prop in properties):
+            print("ERROR: Fencing was not disabled in the live CIB")
+            return False
+        print("INFO: Applied fencing-enabled=false before vCenter cleanup")
+        return True
+
+    def configuration_batch_wizards_fencing_vcenter_rest_cleanup(self, ssh):
+        """Remove the vCenter device and restore the fencing setting through batch Apply."""
+        print("TEST: configuration_batch_wizards_fencing_vcenter_rest_cleanup")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_fencing_vcenter_rest_cleanup(ssh):
+            return False
+        resource = f'vcenter-fencing-{NODE_NAME}'
+        if not self._apply_batch_resource(ssh, '-primitive ' + resource, resource, present=False):
+            return False
+        root = ssh.get_cib()
+        if root is None:
+            return False
+        properties = root.findall('./configuration/crm_config/cluster_property_set/nvpair')
+        restored = next((prop.get('value') for prop in properties if prop.get('name') == 'fencing-enabled'), None)
+        if restored != self.vcenter_original_fencing_enabled:
+            print("ERROR: The original fencing setting was not restored in the live CIB")
+            return False
+        return True
+
+    def configuration_batch_wizards_filesystem_mount_point(self, ssh):
+        """Run the mount-point wizard in batch mode, review it and apply it."""
+        print("TEST: configuration_batch_wizards_filesystem_mount_point")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_filesystem_mount_point():
+            return False
+        return self._apply_batch_resource(ssh, '+primitive filesystem1', 'filesystem1')
+
+    def configuration_batch_wizards_filesystem_mount_point_cleanup(self, ssh):
+        """Stop and remove the filesystem in batch mode and apply its removal."""
+        print("TEST: configuration_batch_wizards_filesystem_mount_point_cleanup")
+        if not self._enter_batch_mode():
+            return False
+        if not self._stop_resource('filesystem1'):
+            return False
+        if not self.configuration_wizards_filesystem_mount_point_cleanup():
+            return False
+        return self._apply_batch_resource(ssh, '-primitive filesystem1', 'filesystem1', present=False)
+
+    def configuration_batch_wizards_filesystem_gfs2(self, ssh):
+        """Run the GFS2 wizard in batch mode, review it and apply it."""
+        print("TEST: configuration_batch_wizards_filesystem_gfs2")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_filesystem_gfs2():
+            return False
+        return self._apply_batch_gfs2(ssh, True)
+
+    def configuration_batch_wizards_filesystem_gfs2_cleanup(self, ssh):
+        """Stop and remove the GFS2 resources in batch mode and apply it."""
+        print("TEST: configuration_batch_wizards_filesystem_gfs2_cleanup")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_filesystem_gfs2_cleanup():
+            return False
+        return self._apply_batch_gfs2(ssh, False)
+
+    def _apply_batch_gfs2(self, ssh, present):
+        """Review the GFS2 diff and verify the cloned group and both primitives."""
+        if not self._review_and_apply_batch(('+clone ' if present else '-clone ') + 'c-dlm'):
+            return False
+
+        def gfs2_matches(driver):
+            root = ssh.get_cib()
+            if root is None:
+                return False
+            resources = root.find('./configuration/resources')
+            clone = resources.find('./clone[@id="c-dlm"]')
+            if not present:
+                return (clone is None and resources.find('.//group[@id="g-dlm"]') is None
+                        and resources.find('.//primitive[@id="bigfs"]') is None
+                        and resources.find('.//primitive[@id="dlm"]') is None)
+            if clone is None:
+                return False
+            group = clone.find('./group[@id="g-dlm"]')
+            return group is not None and [item.get('id') for item in group.findall('primitive')] == ['dlm', 'bigfs']
+
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(gfs2_matches)
+        except TimeoutException:
+            print("ERROR: The batch GFS2 resource change was not applied to the live CIB")
+            return False
+        print("INFO: The batch GFS2 resource change was applied to the live CIB")
+        return True
+
+    def configuration_batch_wizards_filesystem_lvm_drbd(self, ssh):
+        """Run the LVM-on-DRBD wizard in batch mode, review it and apply it."""
+        print("TEST: configuration_batch_wizards_filesystem_lvm_drbd")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_filesystem_lvm_drbd():
+            return False
+        return self._apply_batch_lvm_drbd(ssh, True)
+
+    def configuration_batch_wizards_filesystem_lvm_drbd_cleanup(self, ssh):
+        """Stop and remove the LVM-on-DRBD resources in batch mode and apply it."""
+        print("TEST: configuration_batch_wizards_filesystem_lvm_drbd_cleanup")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_filesystem_lvm_drbd_cleanup():
+            return False
+        return self._apply_batch_lvm_drbd(ssh, False)
+
+    def _apply_batch_lvm_drbd(self, ssh, present):
+        """Review the LVM-on-DRBD diff and verify both containers and primitives."""
+        if not self._review_and_apply_batch(('+group ' if present else '-group ') + 'g-lvm'):
+            return False
+
+        def lvm_drbd_matches(driver):
+            root = ssh.get_cib()
+            if root is None:
+                return False
+            resources = root.find('./configuration/resources')
+            group = resources.find('./group[@id="g-lvm"]')
+            clone = resources.find('./clone[@id="promotable-drbd-data"]')
+            if not present:
+                return (group is None and clone is None
+                        and resources.find('.//primitive[@id="lvm"]') is None
+                        and resources.find('.//primitive[@id="drbd-data"]') is None)
+            return (group is not None and group.find('./primitive[@id="lvm"]') is not None
+                    and clone is not None and clone.find('./primitive[@id="drbd-data"]') is not None)
+
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(lvm_drbd_matches)
+        except TimeoutException:
+            print("ERROR: The batch LVM-on-DRBD resource change was not applied to the live CIB")
+            return False
+        print("INFO: The batch LVM-on-DRBD resource change was applied to the live CIB")
+        return True
+
+    def configuration_batch_wizards_filesystem_raid_lvm(self, ssh):
+        """Run the RAID Hosting LVM wizard in batch mode, review it and apply it."""
+        print("TEST: configuration_batch_wizards_filesystem_raid_lvm")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_filesystem_raid_lvm():
+            return False
+        return self._apply_batch_raid_lvm(ssh, True)
+
+    def configuration_batch_wizards_filesystem_raid_lvm_cleanup(self, ssh):
+        """Stop and remove the RAID Hosting LVM resources in batch mode and apply it."""
+        print("TEST: configuration_batch_wizards_filesystem_raid_lvm_cleanup")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_filesystem_raid_lvm_cleanup():
+            return False
+        return self._apply_batch_raid_lvm(ssh, False)
+
+    def _apply_batch_raid_lvm(self, ssh, present):
+        """Review the RAID Hosting LVM diff and verify the group and both primitives."""
+        if not self._review_and_apply_batch(('+group ' if present else '-group ') + 'g-raid'):
+            return False
+
+        def raid_lvm_matches(driver):
+            root = ssh.get_cib()
+            if root is None:
+                return False
+            resources = root.find('./configuration/resources')
+            group = resources.find('./group[@id="g-raid"]')
+            if not present:
+                return (group is None and resources.find('.//primitive[@id="raid1"]') is None
+                        and resources.find('.//primitive[@id="lvm"]') is None)
+            return group is not None and [item.get('id') for item in group.findall('primitive')] == ['raid1', 'lvm']
+
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(raid_lvm_matches)
+        except TimeoutException:
+            print("ERROR: The batch RAID Hosting LVM resource change was not applied to the live CIB")
+            return False
+        print("INFO: The batch RAID Hosting LVM resource change was applied to the live CIB")
+        return True
 
     def monitoring_batch_status_primitive_copy(self, ssh):
         """Copy cool_primitive to dum_primitive in batch mode and apply it."""
@@ -1044,27 +1504,44 @@ class HawkTestDriver:
         print(f"TEST: monitoring_batch_status_primitive_delete: Delete {primitive}")
         if not self._enter_batch_mode():
             return False
-        row_xpath = f'//*[@id="resources"]//tr[td[normalize-space(.)="{primitive}"]]'
+        if not self._stop_resource(primitive):
+            return False
+        if not self.monitoring_status_primitive_delete(primitive):
+            return False
+        return self._apply_batch_resource(ssh, '-primitive ' + primitive, primitive, present=False)
+
+    def _stop_resource(self, resource):
+        """Stop a live or batch resource through Status and wait until it is stopped."""
+        status = self.find_element(By.XPATH, '//a[normalize-space(.)="Status"]')
+        if not status:
+            return False
+        if not status.is_displayed():
+            self.check_and_click_by_xpath("Cannot expand Monitoring", ['//a[@href="#monitoringMenu"]'])
+        self.check_and_click_by_xpath("Cannot open Status", ['//a[normalize-space(.)="Status"]'])
+        if not self.test_status:
+            return False
+        row_xpath = f'//*[@id="resources"]//tr[td[normalize-space(.)="{resource}"]]'
         row = self.find_element(By.XPATH, row_xpath)
         if not row:
             return False
         if row.find_elements(By.CSS_SELECTOR, 'a.top i.fa-stop'):
-            self.check_and_click_by_xpath(f"Cannot stop [{primitive}] before batch deletion", [
+            self.check_and_click_by_xpath(f"Cannot stop [{resource}] before deletion", [
                 row_xpath + '//a[contains(@class, "top") and .//i[contains(@class, "fa-stop")]]',
                 Xpath.COMMIT_BTN_DANGER
             ])
             if not self.test_status:
                 return False
-            try:
-                WebDriverWait(self.driver, 60 * self.timeout_scale).until(
-                    EC.presence_of_element_located((By.XPATH,
-                        row_xpath + '//a[contains(@class, "top")]//i[contains(@class, "fa-play")]')))
-            except TimeoutException:
-                print(f"ERROR: [{primitive}] did not stop in the shadow CIB")
-                return False
-        if not self.monitoring_status_primitive_delete(primitive):
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                EC.presence_of_element_located((By.XPATH,
+                    row_xpath + '//a[contains(@class, "top")]//i[contains(@class, "fa-play")]')))
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                EC.presence_of_element_located((By.XPATH,
+                    row_xpath + '//i[translate(@title, "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")="stopped"]')))
+        except TimeoutException:
+            print(f"ERROR: [{resource}] did not stop")
             return False
-        return self._apply_batch_resource(ssh, '-primitive ' + primitive, primitive, present=False)
+        return True
 
     def monitoring_status_fencing_maintenance_enable(self):
         '''
@@ -1102,30 +1579,26 @@ class HawkTestDriver:
         print("ERROR: failed to reactive fencing-sbd|stonith-sbd from maintenance mode")
         return False
 
-    def _open_status_node_editor(self, ssh):
+    def _open_status_node_editor(self):
         """Open the current node editor through the Status node operations menu."""
-        node = ssh.get_cluster_conf_ssh_output('crm_node --name')
-        if not node:
-            print("ERROR: Couldn't determine the current node name")
-            return False
         self.check_and_click_by_xpath("Click on Nodes", [Xpath.HREF_NODES])
         self.check_and_click_by_xpath("Cannot edit the current node from Status", [
-            f'//*[@id="nodes"]//tr[td[normalize-space(.)="{node.strip()}"]]//button[contains(@class, "dropdown-toggle")]',
-            f'//*[@id="nodes"]//tr[td[normalize-space(.)="{node.strip()}"]]//a[contains(@href, "/nodes/") and contains(@href, "/edit")]'
+            f'//*[@id="nodes"]//tr[td[normalize-space(.)="{NODE_NAME}"]]//button[contains(@class, "dropdown-toggle")]',
+            f'//*[@id="nodes"]//tr[td[normalize-space(.)="{NODE_NAME}"]]//a[contains(@href, "/nodes/") and contains(@href, "/edit")]'
         ])
         return self.test_status
 
-    def monitoring_status_node_utilization_add(self, ssh):
+    def monitoring_status_node_utilization_add(self):
         """Open the current node from Status and add utilization foo=bar."""
         print("TEST: monitoring_status_node_utilization_add: Add foo=bar to the current node")
-        if not self._open_status_node_editor(ssh):
+        if not self._open_status_node_editor():
             return False
         return self._node_utilization_add()
 
-    def monitoring_status_node_utilization_delete(self, ssh):
+    def monitoring_status_node_utilization_delete(self):
         """Open the current node from Status and remove utilization foo."""
         print("TEST: monitoring_status_node_utilization_delete: Remove foo from the current node")
-        if not self._open_status_node_editor(ssh):
+        if not self._open_status_node_editor():
             return False
         return self._node_utilization_delete()
 
@@ -1383,11 +1856,11 @@ class HawkTestDriver:
             return False
         return self.click_on('Command Log')
 
-    def troubleshooting_batch_command_log_open(self, ssh):
+    def troubleshooting_batch_command_log_open(self):
         """Check that a discarded batch command is absent from the live log."""
         print("TEST: troubleshooting_batch_command_log_open")
         attribute = f'batch-log-test-{time.time_ns()}'
-        if not self._enter_batch_mode() or not self._open_status_node_editor(ssh):
+        if not self._enter_batch_mode() or not self._open_status_node_editor():
             return False
         if not self._node_utilization_add(attribute, '123'):
             return False
@@ -1910,14 +2383,9 @@ class HawkTestDriver:
         print(f"TEST: configuration_edit_alerts_alert_delete: Remove Alert: {alert}")
         return self.remove_rsc(alert, Xpath.HREF_ALERTS)
 
-    def configuration_constraints_location_add(self, location, ssh):
+    def configuration_constraints_location_add(self, location):
         """Prefer fencing-sbd on the tested cluster node with an INFINITY score."""
         print(f"TEST: configuration_constraints_location_add: Adding location [{location}]")
-        node = ssh.get_cluster_conf_ssh_output('crm_node --name')
-        if not node:
-            print("ERROR: Couldn't determine the tested server's cluster node name")
-            return False
-        node = node.strip()
         self.click_if_major_version("15", 'configuration')
         self.check_and_click_by_xpath("Click on Add Constraint", [
             '//a[contains(@href, "/constraints/types")]'
@@ -1946,9 +2414,9 @@ class HawkTestDriver:
         try:
             def select_node(driver):
                 select = Select(driver.find_element(By.ID, 'simple-node'))
-                if not any(option.get_attribute('value') == node for option in select.options):
+                if not any(option.get_attribute('value') == NODE_NAME for option in select.options):
                     return False
-                select.select_by_value(node)
+                select.select_by_value(NODE_NAME)
                 return True
 
             WebDriverWait(self.driver, 60).until(select_node)
@@ -1956,10 +2424,10 @@ class HawkTestDriver:
                 EC.element_to_be_clickable((By.XPATH, Xpath.RSC_OK_SUBMIT)))
             submit.click()
         except TimeoutException:
-            print(f"ERROR: Couldn't select node [{node}] or submit the Create Location form")
+            print(f"ERROR: Couldn't select node [{NODE_NAME}] or submit the Create Location form")
             return False
         if self.verify_success():
-            print(f"INFO: Successfully added location [{location}] for fencing-sbd on [{node}]")
+            print(f"INFO: Successfully added location [{location}] for fencing-sbd on [{NODE_NAME}]")
             return True
         print(f"ERROR: Could not create location [{location}]")
         return False
@@ -2082,7 +2550,12 @@ class HawkTestDriver:
     def configuration_constraints_order_add(self, order, primitive):
         """Order the primitive before fencing-sbd using the Start action."""
         print(f"TEST: configuration_constraints_order_add: Adding order [{order}]")
-        self.driver.get(f'https://{self.addr}:{self.port}/cib/live/orders/new')
+        self.click_if_major_version("15", 'configuration')
+        self.check_and_click_by_xpath("Click on Add Constraint", [
+            '//a[contains(@href, "/constraints/types")]'
+        ])
+        if not self.test_status or not self.click_on('Order'):
+            return False
         for name, value in [('order[id]', order), ('order[score]', 'Mandatory')]:
             elem = self.find_element(By.NAME, name)
             if not elem:
@@ -2702,17 +3175,13 @@ class HawkTestDriver:
         print("INFO: Successfully deleted dummy-target")
         return True
 
-    def configuration_edit_node_utilization_add(self, ssh):
+    def configuration_edit_node_utilization_add(self):
         """Edit the current node through Edit Configuration and add foo=bar."""
         print("TEST: configuration_edit_node_utilization_add: Add foo=bar to the current node")
-        node = ssh.get_cluster_conf_ssh_output('crm_node --name')
-        if not node:
-            print("ERROR: Couldn't determine the current node name")
-            return False
         self.check_edit_conf()
         self.check_and_click_by_xpath("Click on Nodes", [Xpath.HREF_NODES])
         self.check_and_click_by_xpath("Cannot edit the current node", [
-            f'//tr[td[normalize-space(.)="{node.strip()}"]]//a[contains(@href, "/nodes/") and contains(@href, "/edit")]'
+            f'//tr[td[normalize-space(.)="{NODE_NAME}"]]//a[contains(@href, "/nodes/") and contains(@href, "/edit")]'
         ])
         if not self.test_status:
             return False
@@ -2753,17 +3222,13 @@ class HawkTestDriver:
         print(f"INFO: Successfully saved node utilization {attribute}={attribute_value}")
         return True
 
-    def configuration_edit_node_utilization_delete(self, ssh):
+    def configuration_edit_node_utilization_delete(self):
         """Remove the foo utilization added by configuration_edit_node_utilization_add."""
         print("TEST: configuration_edit_node_utilization_delete: Remove foo from the current node")
-        node = ssh.get_cluster_conf_ssh_output('crm_node --name')
-        if not node:
-            print("ERROR: Couldn't determine the current node name")
-            return False
         self.check_edit_conf()
         self.check_and_click_by_xpath("Click on Nodes", [Xpath.HREF_NODES])
         self.check_and_click_by_xpath("Cannot edit the current node", [
-            f'//tr[td[normalize-space(.)="{node.strip()}"]]//a[contains(@href, "/nodes/") and contains(@href, "/edit")]'
+            f'//tr[td[normalize-space(.)="{NODE_NAME}"]]//a[contains(@href, "/nodes/") and contains(@href, "/edit")]'
         ])
         if not self.test_status:
             return False
@@ -2814,15 +3279,10 @@ class HawkTestDriver:
 
     def _prepare_fencing_fixture(self, ssh):
         """Create the stopped fixture before entering a new batch session."""
-        node = ssh.get_cluster_conf_ssh_output('crm_node --name')
-        if not node:
+        root = ssh.get_cib()
+        if root is None:
             return False
-        _, stdout, stderr = ssh.ssh.exec_command('cibadmin --query')
-        cib = stdout.read().decode()
-        if stdout.channel.recv_exit_status() != 0:
-            print(f"ERROR: Couldn't inspect the cluster: {stderr.read().decode()}")
-            return False
-        configuration = ET.fromstring(cib).find('configuration')
+        configuration = root.find('configuration')
         properties = {pair.get('name'): pair.get('value')
                       for pair in configuration.findall('./crm_config/cluster_property_set/nvpair')}
         if not any(properties.get(name, '').lower() in ('false', 'off', 'no', '0')
@@ -2840,7 +3300,7 @@ class HawkTestDriver:
         if stdout.channel.recv_exit_status() != 0:
             print(f"ERROR: Couldn't create the stopped fencing fixture: {stderr.read().decode()}")
             return False
-        return node
+        return NODE_NAME
 
     def _add_fencing_level(self, node):
         """Add fencing level 1 through Edit Configuration."""
@@ -2855,7 +3315,7 @@ class HawkTestDriver:
             WebDriverWait(self.driver, 60 * self.timeout_scale).until(
                 EC.element_to_be_clickable((By.ID, 'fencing-add'))).click()
             target = self.find_element(By.ID, 'fencing-0-target')
-            target.send_keys(node.strip())
+            target.send_keys(node)
             index = self.find_element(By.ID, 'fencing-0-index')
             index.clear()
             index.send_keys('1')
@@ -2867,7 +3327,7 @@ class HawkTestDriver:
             self.driver.refresh()
             WebDriverWait(self.driver, 60 * self.timeout_scale).until(
                 EC.element_to_be_clickable((By.ID, 'fencing-add')))
-            if (self.find_element(By.ID, 'fencing-0-target').get_attribute('value') != node.strip()
+            if (self.find_element(By.ID, 'fencing-0-target').get_attribute('value') != node
                     or self.find_element(By.ID, 'fencing-0-index').get_attribute('value') != '1'
                     or self.find_element(By.ID, 'fencing-0-devices').get_attribute('value') != 'topology-sbd'):
                 print("ERROR: The fencing level was not saved correctly")
@@ -2917,12 +3377,10 @@ class HawkTestDriver:
         print("TEST: configuration_edit_fencing_level_delete: Remove fencing level and fixture")
         if not self._delete_fencing_level():
             return False
-        _, stdout, stderr = ssh.ssh.exec_command('cibadmin --query')
-        cib = stdout.read().decode()
-        if stdout.channel.recv_exit_status() != 0:
-            print(f"ERROR: Couldn't verify topology cleanup: {stderr.read().decode()}")
+        root = ssh.get_cib()
+        if root is None:
             return False
-        if ET.fromstring(cib).find('./configuration/fencing-topology') is not None:
+        if root.find('./configuration/fencing-topology') is not None:
             print("ERROR: The fencing-topology container was not deleted from the CIB")
             return False
         return self.remove_rsc('topology-sbd')
@@ -3040,9 +3498,12 @@ class HawkTestDriver:
     def configuration_wizards_basic_email_cleanup(self):
         """Remove the clone and primitive created by the E-Mail wizard."""
         print("TEST: configuration_wizards_basic_email_cleanup: Remove E-Mail wizard resources")
+        if not self._stop_resource('c-email1'):
+            return False
         if not self.remove_rsc('c-email1'):
             return False
-        self.driver.refresh()
+        if not self._stop_resource('email1'):
+            return False
         return self.remove_rsc('email1')
 
     def configuration_wizards_db_mysql(self):
@@ -3131,15 +3592,20 @@ class HawkTestDriver:
     def configuration_wizards_db_db2_cleanup(self):
         """Remove the group and three primitives created by the DB2 wizard."""
         print("TEST: configuration_wizards_db_db2_cleanup: Remove IBM DB2 wizard resources")
+        if not self._stop_resource('g-db2-database'):
+            return False
         if not self.remove_rsc('g-db2-database'):
             return False
-        self.driver.refresh()
+        if not self._stop_resource('db2-virtual-ip'):
+            return False
         if not self.remove_rsc('db2-virtual-ip'):
             return False
-        self.driver.refresh()
+        if not self._stop_resource('db2-fs'):
+            return False
         if not self.remove_rsc('db2-fs'):
             return False
-        self.driver.refresh()
+        if not self._stop_resource('db2-database'):
+            return False
         return self.remove_rsc('db2-database')
 
     def configuration_wizards_db_oracle(self):
@@ -3175,18 +3641,17 @@ class HawkTestDriver:
     def configuration_wizards_db_oracle_cleanup(self):
         """Remove the Oracle listener, database and their related constraints."""
         print("TEST: configuration_wizards_db_oracle_cleanup: Remove Oracle wizard resources")
+        if not self._stop_resource('lsn-oracle'):
+            return False
         if not self.remove_rsc('lsn-oracle'):
             return False
-        self.driver.refresh()
+        if not self._stop_resource('oracle'):
+            return False
         return self.remove_rsc('oracle')
 
-    def configuration_wizards_fencing_libvirt(self, ssh):
+    def configuration_wizards_fencing_libvirt(self):
         """Run the Fencing for libvirt (fence_virsh) wizard and check its final success notification."""
         print("TEST: configuration_wizards_fencing_libvirt: Run Fencing for libvirt (fence_virsh) wizard")
-        node = ssh.get_cluster_conf_ssh_output('crm_node --name')
-        if not node:
-            print("ERROR: Couldn't determine the tested server's cluster node name")
-            return False
         self.click_if_major_version("15", 'configuration')
         if not self.click_on('Wizards'):
             return False
@@ -3194,7 +3659,7 @@ class HawkTestDriver:
         if not self.test_status or not self.click_on('Fencing for libvirt (fence_virsh)'):
             return False
         self.fill_value('fence-virsh.id', 'stonith-libvirt')
-        self.fill_value('fence-virsh.target', node.strip())
+        self.fill_value('fence-virsh.target', NODE_NAME)
         self.fill_value('fence-virsh.ip', '192.0.2.1')
         self.fill_value('fence-virsh.username', 'root')
         self.fill_value('fence-virsh.plug', 'guest-node1')
@@ -3219,14 +3684,13 @@ class HawkTestDriver:
         print("INFO: Fencing for libvirt (fence_virsh) wizard completed successfully")
         return True
 
-    def configuration_wizards_fencing_libvirt_cleanup(self, ssh):
+    def configuration_wizards_fencing_libvirt_cleanup(self):
         """Remove the libvirt fencing resource and its related location constraint."""
         print("TEST: configuration_wizards_fencing_libvirt_cleanup: Remove libvirt wizard resource")
-        node = ssh.get_cluster_conf_ssh_output('crm_node --name')
-        if not node:
-            print("ERROR: Couldn't determine the tested server's cluster node name")
+        resource = f'stonith-libvirt-{NODE_NAME}'
+        if not self._stop_resource(resource):
             return False
-        return self.remove_rsc(f'stonith-libvirt-{node.strip()}')
+        return self.remove_rsc(resource)
 
     def configuration_wizards_fencing_sbd(self):
         """Run the SBD, Shared storage based fencing wizard and check its final success notification."""
@@ -3265,21 +3729,17 @@ class HawkTestDriver:
     def configuration_wizards_fencing_sbd_cleanup(self):
         """Remove the resource created by the SBD wizard."""
         print("TEST: configuration_wizards_fencing_sbd_cleanup: Remove SBD wizard resource")
+        if not self._stop_resource('sbd-fencing'):
+            return False
         return self.remove_rsc('sbd-fencing', fast=False)
 
     def configuration_wizards_fencing_vcenter_rest(self, ssh):
         """Run the Fencing using vCenter REST API wizard and check its final success notification."""
         print("TEST: configuration_wizards_fencing_vcenter_rest: Run Fencing using vCenter REST API wizard")
-        node = ssh.get_cluster_conf_ssh_output('crm_node --name')
-        if not node:
-            print("ERROR: Couldn't determine the tested server's cluster node name")
+        root = ssh.get_cib()
+        if root is None:
             return False
-        _, stdout, stderr = ssh.ssh.exec_command('cibadmin --query')
-        cib = stdout.read().decode()
-        if stdout.channel.recv_exit_status() != 0:
-            print(f"ERROR: Couldn't read the original fencing setting: {stderr.read().decode()}")
-            return False
-        properties = ET.fromstring(cib).findall('./configuration/crm_config/cluster_property_set/nvpair')
+        properties = root.findall('./configuration/crm_config/cluster_property_set/nvpair')
         self.vcenter_original_fencing_enabled = next(
             (prop.get('value') for prop in properties if prop.get('name') == 'fencing-enabled'), None)
         self.click_if_major_version("15", 'configuration')
@@ -3288,7 +3748,7 @@ class HawkTestDriver:
         self.check_and_click_by_xpath('while clicking FENCING', [Xpath.WIZARDS_FENCING])
         if not self.test_status or not self.click_on('Fencing using vCenter REST API'):
             return False
-        self.fill_value('fence-vmware-rest.node_name', node.strip())
+        self.fill_value('fence-vmware-rest.node_name', NODE_NAME)
         self.fill_value('fence-vmware-rest.machine_name', 'guest-node1')
         self.fill_value('fence-vmware-rest.server', '192.0.2.1')
         self.fill_value('fence-vmware-rest.username', 'administrator@vsphere.local')
@@ -3317,17 +3777,18 @@ class HawkTestDriver:
     def configuration_wizards_fencing_vcenter_rest_cleanup(self, ssh):
         """Remove the vCenter REST API fencing resource and its related location constraint."""
         print("TEST: configuration_wizards_fencing_vcenter_rest_cleanup: Remove vCenter REST API wizard resource")
-        node = ssh.get_cluster_conf_ssh_output('crm_node --name')
-        if not node:
-            print("ERROR: Couldn't determine the tested server's cluster node name")
+        resource = f'vcenter-fencing-{NODE_NAME}'
+        if not self._stop_resource(resource):
             return False
-        removed = self.remove_rsc(f'vcenter-fencing-{node.strip()}')
+        removed = self.remove_rsc(resource)
         if not hasattr(self, 'vcenter_original_fencing_enabled'):
             print("ERROR: Original fencing setting was not captured; cannot restore it")
             return False
         original = self.vcenter_original_fencing_enabled
         command = 'crm_attribute --type crm_config --name fencing-enabled'
         command += ' --delete' if original is None else ' --update ' + shlex.quote(original)
+        if '/cib/hacluster' in self.driver.current_url:
+            command = 'env CIB_shadow_dir=/var/lib/pacemaker/cib CIB_shadow=hacluster ' + command
         _, stdout, stderr = ssh.ssh.exec_command(command)
         if stdout.channel.recv_exit_status() != 0:
             print(f"ERROR: Couldn't restore the original fencing setting: {stderr.read().decode()}")
@@ -3453,15 +3914,20 @@ class HawkTestDriver:
     def configuration_wizards_filesystem_gfs2_cleanup(self):
         """Remove the cloned group and resources created by the GFS2 wizard."""
         print("TEST: configuration_wizards_filesystem_gfs2_cleanup: Remove GFS2 wizard resources")
+        if not self._stop_resource('c-dlm'):
+            return False
         if not self.remove_rsc('c-dlm'):
             return False
-        self.driver.refresh()
+        if not self._stop_resource('g-dlm'):
+            return False
         if not self.remove_rsc('g-dlm'):
             return False
-        self.driver.refresh()
+        if not self._stop_resource('bigfs'):
+            return False
         if not self.remove_rsc('bigfs'):
             return False
-        self.driver.refresh()
+        if not self._stop_resource('dlm'):
+            return False
         return self.remove_rsc('dlm')
 
     def configuration_wizards_filesystem_lvm_drbd(self):
@@ -3511,15 +3977,20 @@ class HawkTestDriver:
     def configuration_wizards_filesystem_lvm_drbd_cleanup(self):
         """Remove the group, promotable clone and primitives from the LVM DRBD wizard."""
         print("TEST: configuration_wizards_filesystem_lvm_drbd_cleanup: Remove LVM Group on DRBD wizard resources")
+        if not self._stop_resource('g-lvm'):
+            return False
         if not self.remove_rsc('g-lvm'):
             return False
-        self.driver.refresh()
+        if not self._stop_resource('lvm'):
+            return False
         if not self.remove_rsc('lvm'):
             return False
-        self.driver.refresh()
+        if not self._stop_resource('promotable-drbd-data'):
+            return False
         if not self.remove_rsc('promotable-drbd-data'):
             return False
-        self.driver.refresh()
+        if not self._stop_resource('drbd-data'):
+            return False
         return self.remove_rsc('drbd-data')
 
     def configuration_wizards_filesystem_raid_lvm(self):
@@ -3565,12 +4036,16 @@ class HawkTestDriver:
     def configuration_wizards_filesystem_raid_lvm_cleanup(self):
         """Remove the group and primitives created by the RAID Hosting LVM wizard."""
         print("TEST: configuration_wizards_filesystem_raid_lvm_cleanup: Remove RAID Hosting LVM wizard resources")
+        if not self._stop_resource('g-raid'):
+            return False
         if not self.remove_rsc('g-raid'):
             return False
-        self.driver.refresh()
+        if not self._stop_resource('raid1'):
+            return False
         if not self.remove_rsc('raid1'):
             return False
-        self.driver.refresh()
+        if not self._stop_resource('lvm'):
+            return False
         return self.remove_rsc('lvm')
 
     def configuration_wizards_nfs_exportfs(self):
@@ -4372,7 +4847,7 @@ class HawkTestDriver:
         self.driver.refresh()
         return self.remove_rsc('cryptctl-vip')
 
-    def configuration_wizards_basic_virtual_ip(self, virtual_ip):
+    def configuration_wizards_basic_virtual_ip(self, virtual_ip, check_connection=True):
         '''
         Add virtual IP from the Wizard
         Args:
@@ -4403,6 +4878,18 @@ class HawkTestDriver:
             return False
         elem.click()
         time.sleep(3)
+        try:
+            WebDriverWait(self.driver, 180 * self.timeout_scale).until(
+                EC.visibility_of_element_located((By.CSS_SELECTOR, '.notifications .alert-success')))
+        except TimeoutException:
+            print("ERROR: Virtual IP wizard did not complete successfully")
+            return False
+        if not check_connection:
+            return True
+        return self._check_virtual_ip_connection(virtual_ip)
+
+    def _check_virtual_ip_connection(self, virtual_ip):
+        """Connect to Hawk through the applied virtual IP and restore the test address."""
         # Check that we can connect to the Wizard on the virtual IP
         old_addr = self.addr
         self.addr = virtual_ip

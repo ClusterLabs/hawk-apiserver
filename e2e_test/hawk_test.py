@@ -10,6 +10,7 @@ import sys
 
 from pyvirtualdisplay import Display
 
+import hawk_test_driver
 from hawk_test_driver import HawkTestDriver
 from hawk_test_results import ResultSet
 from hawk_test_ssh import HawkTestSSH
@@ -88,19 +89,20 @@ def parse_args():
     parser.add_argument('--xvfb', action='store_true',
                         help='Use Xvfb. Headless mode')
     parser.add_argument('--all', action='store_true',
-                        help='Run all three test groups')
+                        help='Run all six live and batch test groups')
     parser.add_argument('--monitoring', action='store_true',
                         help='Run monitoring tests with their setup and cleanup')
     parser.add_argument('--troubleshooting', action='store_true',
                         help='Run troubleshooting tests')
     parser.add_argument('--configuration', action='store_true',
                         help='Run configuration tests')
-    parser.add_argument('--batch', action='store_true',
-                        help='Run the selected test groups in batch mode')
-    args = parser.parse_args()
-    if args.batch and not (args.monitoring or args.troubleshooting or args.configuration):
-        parser.error('--batch requires --monitoring, --troubleshooting or --configuration')
-    return args
+    parser.add_argument('--monitoring-batch', action='store_true',
+                        help='Run monitoring tests in batch mode')
+    parser.add_argument('--troubleshooting-batch', action='store_true',
+                        help='Run troubleshooting tests in batch mode')
+    parser.add_argument('--configuration-batch', action='store_true',
+                        help='Run configuration tests in batch mode')
+    return parser.parse_args()
 
 
 def run_monitoring(args, browser, results, ssh, test_version):
@@ -110,9 +112,9 @@ def run_monitoring(args, browser, results, ssh, test_version):
     browser.test('monitoring_status_fencing_maintenance_enable', results)
     ssh.verify_fencing_in_maintenance(results)
     browser.test('monitoring_status_fencing_maintenance_disable', results)
-    browser.test('monitoring_status_node_utilization_add', results, ssh)
+    browser.test('monitoring_status_node_utilization_add', results)
     browser.test('monitoring_status_node_details', results)
-    browser.test('monitoring_status_node_utilization_delete', results, ssh)
+    browser.test('monitoring_status_node_utilization_delete', results)
     browser.test('monitoring_status_node_state_clear', results)
     browser.test('monitoring_status_node_maintenance_enable', results)
     ssh.verify_node_maintenance(results)
@@ -162,7 +164,7 @@ def run_troubleshooting(args, browser, results, ssh, test_version):
 
 def run_troubleshooting_batch(args, browser, results, ssh, test_version):
     """Check Command Log before and after discarding a batch change."""
-    browser.test('troubleshooting_batch_command_log_open', results, ssh)
+    browser.test('troubleshooting_batch_command_log_open', results)
 
 
 def run_configuration_batch(args, browser, results, ssh, test_version):
@@ -178,6 +180,7 @@ def run_configuration_batch(args, browser, results, ssh, test_version):
     location = 'fencing-sbd-location'
     renamed_location = 'renamed-location'
     colocation = 'cool_colocation'
+    order = 'cool_order'
     browser.test('configuration_batch_resources_primitive_add', results, primitive, ssh)
     browser.test('configuration_batch_edit_resources_primitive_update', results, primitive, ssh)
     browser.test('configuration_batch_edit_resources_primitive_rename', results, primitive, renamed_primitive, ssh)
@@ -204,6 +207,38 @@ def run_configuration_batch(args, browser, results, ssh, test_version):
     browser.test('configuration_batch_edit_constraints_colocation_delete', results, colocation, ssh)
     browser.test('configuration_batch_edit_node_utilization_add', results, ssh)
     browser.test('configuration_batch_edit_node_utilization_delete', results, ssh)
+    browser.test('configuration_batch_constraints_order_add', results, order, renamed_primitive, ssh)
+    browser.test('configuration_batch_edit_constraints_order_delete', results, order, ssh)
+    browser.test('configuration_batch_edit_resources_primitive_delete', results, renamed_primitive, ssh)
+    browser.test('configuration_batch_wizards_basic_email', results, ssh)
+    browser.test('configuration_batch_wizards_basic_email_cleanup', results, ssh)
+    if args.virtual_ip:
+        browser.test('configuration_batch_wizards_basic_virtual_ip', results, args.virtual_ip, ssh)
+        browser.test('configuration_batch_wizards_basic_virtual_ip_cleanup', results, ssh)
+    else:
+        results.set_test_status('configuration_batch_wizards_basic_virtual_ip', 'skipped')
+        results.set_test_status('configuration_batch_wizards_basic_virtual_ip_cleanup', 'skipped')
+    browser.test('configuration_batch_wizards_db_mysql', results, ssh)
+    browser.test('configuration_batch_wizards_db_mysql_cleanup', results, ssh)
+    browser.test('configuration_batch_wizards_db_db2', results, ssh)
+    browser.test('configuration_batch_wizards_db_db2_cleanup', results, ssh)
+    browser.test('configuration_batch_wizards_db_oracle', results, ssh)
+    browser.test('configuration_batch_wizards_db_oracle_cleanup', results, ssh)
+    browser.test('configuration_batch_wizards_fencing_libvirt', results, ssh)
+    browser.test('configuration_batch_wizards_fencing_libvirt_cleanup', results, ssh)
+    browser.test('configuration_batch_wizards_fencing_sbd', results, ssh)
+    browser.test('configuration_batch_wizards_fencing_sbd_cleanup', results, ssh)
+    browser.test('configuration_batch_wizards_fencing_vcenter_rest', results, ssh)
+    browser.test('configuration_batch_cluster_fencing_disable', results, ssh)
+    browser.test('configuration_batch_wizards_fencing_vcenter_rest_cleanup', results, ssh)
+    browser.test('configuration_batch_wizards_filesystem_mount_point', results, ssh)
+    browser.test('configuration_batch_wizards_filesystem_mount_point_cleanup', results, ssh)
+    browser.test('configuration_batch_wizards_filesystem_gfs2', results, ssh)
+    browser.test('configuration_batch_wizards_filesystem_gfs2_cleanup', results, ssh)
+    browser.test('configuration_batch_wizards_filesystem_lvm_drbd', results, ssh)
+    browser.test('configuration_batch_wizards_filesystem_lvm_drbd_cleanup', results, ssh)
+    browser.test('configuration_batch_wizards_filesystem_raid_lvm', results, ssh)
+    browser.test('configuration_batch_wizards_filesystem_raid_lvm_cleanup', results, ssh)
 
 
 def run_configuration(args, browser, results, ssh, test_version):
@@ -238,14 +273,14 @@ def run_configuration(args, browser, results, ssh, test_version):
     browser.test('configuration_edit_fencing_level_add', results, ssh)
     browser.test('configuration_edit_fencing_level_update', results)
     browser.test('configuration_edit_fencing_level_delete', results, ssh)
-    browser.test('configuration_constraints_location_add', results, location, ssh)
+    browser.test('configuration_constraints_location_add', results, location)
     browser.test('configuration_edit_constraints_location_update', results, location)
     browser.test('configuration_edit_constraints_location_rename', results, location, renamed_location)
     browser.test('configuration_edit_constraints_location_delete', results, renamed_location)
     browser.test('configuration_constraints_colocation_add', results, colocation, renamed_primitive)
     browser.test('configuration_edit_constraints_colocation_delete', results, colocation)
-    browser.test('configuration_edit_node_utilization_add', results, ssh)
-    browser.test('configuration_edit_node_utilization_delete', results, ssh)
+    browser.test('configuration_edit_node_utilization_add', results)
+    browser.test('configuration_edit_node_utilization_delete', results)
     browser.test('configuration_constraints_order_add', results, order, renamed_primitive)
     browser.test('configuration_edit_constraints_order_delete', results, order)
     browser.test('configuration_edit_resources_primitive_delete', results, renamed_primitive)
@@ -264,8 +299,8 @@ def run_configuration(args, browser, results, ssh, test_version):
     browser.test('configuration_wizards_db_db2_cleanup', results)
     browser.test('configuration_wizards_db_oracle', results)
     browser.test('configuration_wizards_db_oracle_cleanup', results)
-    browser.test('configuration_wizards_fencing_libvirt', results, ssh)
-    browser.test('configuration_wizards_fencing_libvirt_cleanup', results, ssh)
+    browser.test('configuration_wizards_fencing_libvirt', results)
+    browser.test('configuration_wizards_fencing_libvirt_cleanup', results)
     browser.test('configuration_wizards_fencing_sbd', results)
     browser.test('configuration_wizards_fencing_sbd_cleanup', results)
     browser.test('configuration_wizards_fencing_vcenter_rest', results, ssh)
@@ -345,6 +380,11 @@ def main():
 
     # Establish SSH connection to verify status
     ssh = HawkTestSSH(args.host, args.secret)
+    node_name = ssh.get_cluster_conf_ssh_output('crm_node --name')
+    if not node_name or not node_name.strip():
+        print("ERROR: Couldn't determine the tested server's cluster node name")
+        return 1
+    hawk_test_driver.NODE_NAME = node_name.strip()
 
     # Get VERSION_ID from /etc/os-release
     _, out, err = ssh.ssh.exec_command('cat /etc/os-release')
@@ -361,54 +401,51 @@ def main():
                              browser=args.browser, headless=args.xvfb,
                              version=test_version)
 
-    groups = ('monitoring', 'troubleshooting', 'configuration')
-    selected_groups = [group for group in groups if getattr(args, group)]
-    if args.all or not selected_groups:
-        selected_groups = list(groups)
+    runners = {'monitoring': run_monitoring,
+               'monitoring_batch': run_monitoring_batch,
+               'troubleshooting': run_troubleshooting,
+               'troubleshooting_batch': run_troubleshooting_batch,
+               'configuration': run_configuration,
+               'configuration_batch': run_configuration_batch}
+    selected_groups = [group for group in runners if getattr(args, group)]
+    if args.all:
+        selected_groups = list(runners)
+    elif not selected_groups:
+        selected_groups = ['monitoring', 'troubleshooting', 'configuration']
 
     selected_tests = set()
     if 'monitoring' in selected_groups:
-        if args.batch:
-            selected_tests.update(name for name in results.my_tests
-                                  if name.startswith('monitoring_batch_'))
-            selected_tests.add('verify_fencing_in_maintenance')
-            selected_tests.add('verify_node_maintenance')
-            selected_tests.add('verify_primitive')
-            selected_tests.add('verify_primitive_removed')
-            selected_tests.add('monitoring_status_node_details')
-            selected_tests.add('monitoring_status_node_recent_events')
-        else:
-            selected_tests.update(name for name in results.my_tests
-                                  if name.startswith(('monitoring_', 'verify_'))
-                                  and not name.startswith(('monitoring_batch_', 'verify_batch_')))
-            selected_tests.discard('monitoring_status_node_fence')
-            selected_tests.add('configuration_resources_primitive_add')
+        selected_tests.update(name for name in results.my_tests
+                              if name.startswith(('monitoring_', 'verify_'))
+                              and not name.startswith(('monitoring_batch_', 'verify_batch_')))
+        selected_tests.discard('monitoring_status_node_fence')
+        selected_tests.add('configuration_resources_primitive_add')
+    if 'monitoring_batch' in selected_groups:
+        selected_tests.update(name for name in results.my_tests
+                              if name.startswith('monitoring_batch_'))
+        selected_tests.update(('verify_fencing_in_maintenance', 'verify_node_maintenance',
+                               'verify_primitive', 'verify_primitive_removed',
+                               'monitoring_status_node_details', 'monitoring_status_node_recent_events'))
     if 'troubleshooting' in selected_groups:
-        if args.batch:
-            selected_tests.add('troubleshooting_batch_command_log_open')
-        else:
-            selected_tests.update(name for name in results.my_tests
-                                  if name.startswith('troubleshooting_')
-                                  and not name.startswith('troubleshooting_batch_'))
+        selected_tests.update(name for name in results.my_tests
+                              if name.startswith('troubleshooting_')
+                              and not name.startswith('troubleshooting_batch_'))
+    if 'troubleshooting_batch' in selected_groups:
+        selected_tests.add('troubleshooting_batch_command_log_open')
     if 'configuration' in selected_groups:
-        if args.batch:
-            selected_tests.update(name for name in results.my_tests
-                                  if name.startswith('configuration_batch_'))
-        else:
-            selected_tests.update(name for name in results.my_tests
-                                  if name.startswith('configuration_')
-                                  and not name.startswith('configuration_batch_'))
-            selected_tests.add('monitoring_status_node_fence')
+        selected_tests.update(name for name in results.my_tests
+                              if name.startswith('configuration_')
+                              and not name.startswith('configuration_batch_'))
+        selected_tests.add('monitoring_status_node_fence')
+    if 'configuration_batch' in selected_groups:
+        selected_tests.update(name for name in results.my_tests
+                              if name.startswith('configuration_batch_'))
     for name in results.my_tests:
         if name not in selected_tests:
             results.set_test_status(name, 'skipped')
 
-    runners = {'monitoring': run_monitoring_batch if args.batch else run_monitoring,
-               'troubleshooting': run_troubleshooting_batch if args.batch else run_troubleshooting,
-               'configuration': run_configuration_batch if args.batch else run_configuration}
     for group in selected_groups:
-        mode = "batch " if args.batch else ""
-        print(f"Running {mode}{group} tests")
+        print(f"Running {group.replace('_', ' ')} tests")
         runners[group](args, browser, results, ssh, test_version)
 
     # Save results if run with -r or --results
