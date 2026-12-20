@@ -137,3 +137,50 @@ func TestConfigStatusCompatibility(t *testing.T) {
 	serveConfigShow(w, r, nil)
 	require.True(t, strings.Contains(w.Body.String(), `"existing"`))
 }
+
+func TestBatchConfigViews(t *testing.T) {
+	configViewTestDirectory(t)
+	original := batch
+	t.Cleanup(func() { batch = original })
+	for _, tt := range []struct {
+		url, input, contentType string
+		raw                     bool
+	}{
+		{url: batchBase + "/config", input: "show\n", contentType: "text/html"},
+		{url: batchBase + "/config/", input: "show\n", contentType: "text/html"},
+		{url: batchBase + "/config?xml=true", input: "show xml\n", contentType: "text/html"},
+		{url: batchBase + "/config.xml", input: "show xml\n", contentType: "application/xml", raw: true},
+	} {
+		t.Run(tt.url, func(t *testing.T) {
+			called := false
+			output := `<cib><configuration><nodes><node uname="shadow-only"/></nodes></configuration></cib>`
+			batch = &batchBackend{run: func(_ context.Context, live bool, name string, args []string, input string) ([]byte, error) {
+				called = true
+				require.False(t, live, "batch views must read the shadow CIB")
+				require.Equal(t, "crm", name)
+				require.Equal(t, []string{"configure"}, args)
+				require.Equal(t, tt.input, input)
+				return []byte(output), nil
+			}}
+			w := httptest.NewRecorder()
+			ConfigShowHandler(w, httptest.NewRequest(http.MethodGet, tt.url, nil))
+			require.True(t, called)
+			require.Equal(t, http.StatusOK, w.Code)
+			require.Contains(t, w.Header().Get("Content-Type"), tt.contentType)
+			require.Contains(t, w.Body.String(), "shadow-only")
+			if tt.raw {
+				require.Equal(t, output, w.Body.String())
+			} else {
+				for _, link := range []string{"/config/edit", "/config?xml=true", "/graph"} {
+					require.Contains(t, w.Body.String(), `href="`+batchBase+link+`"`)
+				}
+				require.Contains(t, w.Body.String(), "btn-show-batch")
+			}
+		})
+	}
+	w := httptest.NewRecorder()
+	GraphHandler(w, httptest.NewRequest(http.MethodGet, batchBase+"/graph", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Contains(t, w.Body.String(), batchBase+"/graph.svg?t=")
+	require.Contains(t, w.Body.String(), "btn-show-batch")
+}

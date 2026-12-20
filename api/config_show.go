@@ -37,10 +37,18 @@ func configurationFormat(r *http.Request) string {
 }
 
 func ConfigShowHandler(w http.ResponseWriter, r *http.Request) {
-	serveConfigShow(w, r, runClusterConfigCommand)
+	run := clusterConfigCommand(runClusterConfigCommand)
+	if strings.HasPrefix(r.URL.Path, batchBase+"/") {
+		run = batch.runConfigCommand
+	}
+	serveConfigShow(w, r, run)
 }
 func serveConfigShow(w http.ResponseWriter, r *http.Request, run clusterConfigCommand) {
-	if r.URL.Path != "/cib/live/config" && r.URL.Path != "/cib/live/config/" && r.URL.Path != "/cib/live/config.xml" || configurationFormat(r) == "json" {
+	base := "/cib/live"
+	if strings.HasPrefix(r.URL.Path, batchBase+"/") {
+		base = batchBase
+	}
+	if r.URL.Path != base+"/config" && r.URL.Path != base+"/config/" && r.URL.Path != base+"/config.xml" || configurationFormat(r) == "json" {
 		if Routehandler != nil {
 			Routehandler.ServeHTTP(w, r)
 		} else {
@@ -74,12 +82,27 @@ func serveConfigShow(w http.ResponseWriter, r *http.Request, run clusterConfigCo
 	if showXML {
 		mode, language = "xml", "xml"
 	}
-	renderTemplate(w, "config_show", map[string]any{"Title": "Show Configuration", "Heading": "Show Configuration", "Icon": "list", "Mode": mode, "Language": language, "Configuration": string(output)})
+	data := map[string]any{"Title": "Show Configuration", "Heading": "Show Configuration", "Icon": "list", "Mode": mode, "Language": language, "Configuration": string(output), "CIBBase": base}
+	if base == batchBase {
+		data["BatchMode"] = true
+		data["BatchConfig"] = map[string]string{"base": batchBase, "api": batchAPI, "id": batchID}
+	}
+	renderTemplate(w, "config_show", data)
 }
 
-func GraphHandler(w http.ResponseWriter, r *http.Request) { serveGraph(w, r, runClusterConfigCommand) }
+func GraphHandler(w http.ResponseWriter, r *http.Request) {
+	run := clusterConfigCommand(runClusterConfigCommand)
+	if strings.HasPrefix(r.URL.Path, batchBase+"/") {
+		run = batch.runConfigCommand
+	}
+	serveGraph(w, r, run)
+}
 func serveGraph(w http.ResponseWriter, r *http.Request, run clusterConfigCommand) {
-	if r.URL.Path != "/cib/live/graph" && r.URL.Path != "/cib/live/graph/" && r.URL.Path != "/cib/live/graph.svg" {
+	base := "/cib/live"
+	if strings.HasPrefix(r.URL.Path, batchBase+"/") {
+		base = batchBase
+	}
+	if r.URL.Path != base+"/graph" && r.URL.Path != base+"/graph/" && r.URL.Path != base+"/graph.svg" {
 		http.NotFound(w, r)
 		return
 	}
@@ -90,7 +113,12 @@ func serveGraph(w http.ResponseWriter, r *http.Request, run clusterConfigCommand
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	if configurationFormat(r) != "svg" {
-		renderTemplate(w, "config_show", map[string]any{"Title": "Cluster Graph", "Heading": "Graph", "Icon": "image", "Mode": "graph", "Graph": true, "GraphURL": fmt.Sprintf("/cib/live/graph.svg?t=%d", time.Now().UnixNano())})
+		data := map[string]any{"Title": "Cluster Graph", "Heading": "Graph", "Icon": "image", "Mode": "graph", "Graph": true, "GraphURL": fmt.Sprintf("%s/graph.svg?t=%d", base, time.Now().UnixNano()), "CIBBase": base}
+		if base == batchBase {
+			data["BatchMode"] = true
+			data["BatchConfig"] = map[string]string{"base": batchBase, "api": batchAPI, "id": batchID}
+		}
+		renderTemplate(w, "config_show", data)
 		return
 	}
 	directory, err := os.MkdirTemp("", "hawk-graph-")

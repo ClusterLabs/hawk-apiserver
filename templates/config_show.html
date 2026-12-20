@@ -1,4 +1,5 @@
 {{ define "content" }}
+{{ $base := .CIBBase }}{{ if not $base }}{{ $base = "/cib/live" }}{{ end }}
 <link rel="stylesheet" href="/static/css/config_edit.css">
 <link rel="stylesheet" href="/static/css/config_show.css">
 <link rel="stylesheet" href="/static/css/highlight.css">
@@ -7,10 +8,10 @@
 <div class="container-fluid config-edit config-view">
   <div class="row"><h1><i class="fa fa-{{ .Icon }}" aria-hidden="true"></i> {{ .Heading }}
     <span class="pull-right btn-group config-view-links" role="group">
-      <a href="/cib/live/config/edit" class="btn btn-default" role="button"><i class="fa fa-database"></i> Edit</a>
-      <a href="/cib/live/config" class="btn btn-default{{ if eq .Mode "show" }} disabled{{ end }}" {{ if eq .Mode "show" }}aria-disabled="true"{{ end }} role="button"><i class="fa fa-list"></i> Show</a>
-      <a href="/cib/live/config?xml=true" class="btn btn-default{{ if eq .Mode "xml" }} disabled{{ end }}" {{ if eq .Mode "xml" }}aria-disabled="true"{{ end }} role="button"><i class="fa fa-file-code"></i> XML</a>
-      <a href="/cib/live/graph" class="btn btn-default{{ if eq .Mode "graph" }} disabled{{ end }}" {{ if eq .Mode "graph" }}aria-disabled="true"{{ end }} role="button"><i class="fa fa-file-image"></i> Graph</a>
+      <a href="{{ $base }}/config/edit" class="btn btn-default" role="button"><i class="fa fa-database"></i> Edit</a>
+      <a href="{{ $base }}/config" class="btn btn-default{{ if eq .Mode "show" }} disabled{{ end }}" {{ if eq .Mode "show" }}aria-disabled="true"{{ end }} role="button"><i class="fa fa-list"></i> Show</a>
+      <a href="{{ $base }}/config?xml=true" class="btn btn-default{{ if eq .Mode "xml" }} disabled{{ end }}" {{ if eq .Mode "xml" }}aria-disabled="true"{{ end }} role="button"><i class="fa fa-file-code"></i> XML</a>
+      <a href="{{ $base }}/graph" class="btn btn-default{{ if eq .Mode "graph" }} disabled{{ end }}" {{ if eq .Mode "graph" }}aria-disabled="true"{{ end }} role="button"><i class="fa fa-file-image"></i> Graph</a>
     </span>
   </h1></div>
   {{ if .Graph }}
