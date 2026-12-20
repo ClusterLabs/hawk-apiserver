@@ -181,6 +181,14 @@ def run_configuration_batch(args, browser, results, ssh, test_version):
     renamed_location = 'renamed-location'
     colocation = 'cool_colocation'
     order = 'cool_order'
+    browser.test('configuration_batch_edit_show', results)
+    browser.test('configuration_batch_edit_xml', results)
+    browser.test('configuration_batch_edit_node_utilization_add', results, ssh)
+    browser.test('configuration_batch_edit_show_updated', results)
+    browser.test('configuration_batch_edit_xml_updated', results)
+    browser.test('configuration_batch_edit_node_utilization_delete', results, ssh)
+    browser.test('configuration_batch_edit_show_restored', results)
+    browser.test('configuration_batch_edit_xml_restored', results)
     browser.test('configuration_batch_resources_primitive_add', results, primitive, ssh)
     browser.test('configuration_batch_edit_resources_primitive_update', results, primitive, ssh)
     browser.test('configuration_batch_edit_resources_primitive_rename', results, primitive, renamed_primitive, ssh)
@@ -205,8 +213,6 @@ def run_configuration_batch(args, browser, results, ssh, test_version):
     browser.test('configuration_batch_edit_constraints_location_delete', results, renamed_location, ssh)
     browser.test('configuration_batch_constraints_colocation_add', results, colocation, renamed_primitive, ssh)
     browser.test('configuration_batch_edit_constraints_colocation_delete', results, colocation, ssh)
-    browser.test('configuration_batch_edit_node_utilization_add', results, ssh)
-    browser.test('configuration_batch_edit_node_utilization_delete', results, ssh)
     browser.test('configuration_batch_constraints_order_add', results, order, renamed_primitive, ssh)
     browser.test('configuration_batch_edit_constraints_order_delete', results, order, ssh)
     browser.test('configuration_batch_edit_resources_primitive_delete', results, renamed_primitive, ssh)
@@ -239,6 +245,24 @@ def run_configuration_batch(args, browser, results, ssh, test_version):
     browser.test('configuration_batch_wizards_filesystem_lvm_drbd_cleanup', results, ssh)
     browser.test('configuration_batch_wizards_filesystem_raid_lvm', results, ssh)
     browser.test('configuration_batch_wizards_filesystem_raid_lvm_cleanup', results, ssh)
+    browser.test('configuration_batch_wizards_nfs_exportfs', results, ssh)
+    browser.test('configuration_batch_wizards_nfs_exportfs_cleanup', results, ssh)
+    browser.test('configuration_wizards_filesystem_mount_point', results)
+    browser.test('configuration_batch_wizards_nfs_server', results, ssh)
+    browser.test('configuration_batch_wizards_nfs_server_cleanup', results, ssh)
+    browser.test('configuration_wizards_filesystem_mount_point_cleanup', results)
+    browser.test('configuration_batch_wizards_sap_ascs', results, ssh)
+    browser.test('configuration_batch_wizards_sap_ascs_cleanup', results, ssh)
+    browser.test('configuration_batch_wizards_sap_central_instance', results, ssh)
+    browser.test('configuration_batch_wizards_sap_central_instance_cleanup', results, ssh)
+    browser.test('configuration_batch_wizards_sap_database_instance', results, ssh)
+    browser.test('configuration_batch_wizards_sap_database_instance_cleanup', results, ssh)
+    browser.test('configuration_batch_wizards_server_apache', results, ssh)
+    browser.test('configuration_batch_wizards_server_apache_cleanup', results, ssh)
+    browser.test('configuration_batch_wizards_server_haproxy', results, ssh)
+    browser.test('configuration_batch_wizards_server_haproxy_cleanup', results, ssh)
+    browser.test('configuration_batch_wizards_server_nginx', results, ssh)
+    browser.test('configuration_batch_wizards_server_nginx_cleanup', results, ssh)
 
 
 def run_configuration(args, browser, results, ssh, test_version):
@@ -344,6 +368,12 @@ def run_configuration(args, browser, results, ssh, test_version):
     results.set_test_status('configuration_wizards_system_cryptctl_cleanup', 'skipped')
     browser.test('configuration_edit_show', results)
     browser.test('configuration_edit_xml', results)
+    browser.test('configuration_edit_node_utilization_add', results)
+    browser.test('configuration_edit_show_updated', results)
+    browser.test('configuration_edit_xml_updated', results)
+    browser.test('configuration_edit_node_utilization_delete', results)
+    browser.test('configuration_edit_show_restored', results)
+    browser.test('configuration_edit_xml_restored', results)
     browser.test('configuration_cluster_options_check', results, ssh)
     browser.test('configuration_cluster_acl_enable', results)
     browser.test('configuration_roles_role_add', results)
@@ -440,6 +470,8 @@ def main():
     if 'configuration_batch' in selected_groups:
         selected_tests.update(name for name in results.my_tests
                               if name.startswith('configuration_batch_'))
+        selected_tests.update(('configuration_wizards_filesystem_mount_point',
+                               'configuration_wizards_filesystem_mount_point_cleanup'))
     for name in results.my_tests:
         if name not in selected_tests:
             results.set_test_status(name, 'skipped')

@@ -1480,6 +1480,335 @@ class HawkTestDriver:
         print("INFO: The batch RAID Hosting LVM resource change was applied to the live CIB")
         return True
 
+    def configuration_batch_wizards_nfs_exportfs(self, ssh):
+        """Run the NFS export wizard in batch mode, review it and apply it."""
+        print("TEST: configuration_batch_wizards_nfs_exportfs")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_nfs_exportfs():
+            return False
+        return self._apply_batch_resource(ssh, '+primitive exportfs', 'exportfs')
+
+    def configuration_batch_wizards_nfs_exportfs_cleanup(self, ssh):
+        """Stop and remove the NFS export in batch mode and apply its removal."""
+        print("TEST: configuration_batch_wizards_nfs_exportfs_cleanup")
+        if not self._enter_batch_mode():
+            return False
+        if not self._stop_resource('exportfs'):
+            return False
+        if not self.configuration_wizards_nfs_exportfs_cleanup():
+            return False
+        return self._apply_batch_resource(ssh, '-primitive exportfs', 'exportfs', present=False)
+
+    def configuration_batch_wizards_nfs_server(self, ssh):
+        """Run the NFS Server wizard against the live-created filesystem fixture."""
+        print("TEST: configuration_batch_wizards_nfs_server")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_nfs_server():
+            return False
+        return self._apply_batch_nfs_server(ssh, True)
+
+    def configuration_batch_wizards_nfs_server_cleanup(self, ssh):
+        """Stop and remove the NFS group and export in batch mode and apply it."""
+        print("TEST: configuration_batch_wizards_nfs_server_cleanup")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_nfs_server_cleanup():
+            return False
+        return self._apply_batch_nfs_server(ssh, False)
+
+    def _apply_batch_nfs_server(self, ssh, present):
+        """Verify the NFS group, constraints and preservation of the base filesystem."""
+        if not self._review_and_apply_batch(('+group ' if present else '-group ') + 'g-nfs'):
+            return False
+
+        def nfs_server_matches(driver):
+            root = ssh.get_cib()
+            if root is None:
+                return False
+            resources = root.find('./configuration/resources')
+            if resources.find('.//primitive[@id="filesystem1"]') is None:
+                return False
+            group = resources.find('./group[@id="g-nfs"]')
+            order = root.find('./configuration/constraints/rsc_order[@id="base-then-nfs"]')
+            colocation = root.find('./configuration/constraints/rsc_colocation[@id="nfs-with-base"]')
+            if not present:
+                return (group is None and resources.find('.//primitive[@id="exportfs"]') is None
+                        and order is None and colocation is None)
+            return (group is not None and group.find('./primitive[@id="exportfs"]') is not None
+                    and order is not None and colocation is not None)
+
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(nfs_server_matches)
+        except TimeoutException:
+            print("ERROR: The batch NFS Server resource change was not applied to the live CIB")
+            return False
+        print("INFO: The batch NFS Server resource change was applied to the live CIB")
+        return True
+
+    def configuration_batch_wizards_sap_ascs(self, ssh):
+        """Run the SAP ASCS wizard in batch mode, review it and apply it."""
+        print("TEST: configuration_batch_wizards_sap_ascs")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_sap_ascs():
+            return False
+        return self._apply_batch_sap_ascs(ssh, True)
+
+    def configuration_batch_wizards_sap_ascs_cleanup(self, ssh):
+        """Stop and remove the SAP ASCS resources in batch mode and apply it."""
+        print("TEST: configuration_batch_wizards_sap_ascs_cleanup")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_sap_ascs_cleanup():
+            return False
+        return self._apply_batch_sap_ascs(ssh, False)
+
+    def _apply_batch_sap_ascs(self, ssh, present):
+        """Review the SAP ASCS diff and verify the group and three primitives."""
+        if not self._review_and_apply_batch(('+group ' if present else '-group ') + 'grp_sap_NA0_sapna0as'):
+            return False
+
+        def sap_ascs_matches(driver):
+            root = ssh.get_cib()
+            if root is None:
+                return False
+            resources = root.find('./configuration/resources')
+            if resources is None:
+                return False
+            group = resources.find('./group[@id="grp_sap_NA0_sapna0as"]')
+            members = ['rsc_ip_NA0_sapna0as', 'rsc_fs_NA0_sapna0as',
+                       'rsc_sapinst_NA0_ASCS00_sapna0as']
+            if not present:
+                return (group is None and all(
+                    resources.find(f'.//primitive[@id="{member}"]') is None for member in members))
+            return group is not None and [item.get('id') for item in group.findall('primitive')] == members
+
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(sap_ascs_matches)
+        except TimeoutException:
+            print("ERROR: The batch SAP ASCS resource change was not applied to the live CIB")
+            return False
+        print("INFO: The batch SAP ASCS resource change was applied to the live CIB")
+        return True
+
+    def configuration_batch_wizards_sap_central_instance(self, ssh):
+        """Run the SAP Central Instance wizard in batch mode, review it and apply it."""
+        print("TEST: configuration_batch_wizards_sap_central_instance")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_sap_central_instance():
+            return False
+        return self._apply_batch_sap_central_instance(ssh, True)
+
+    def configuration_batch_wizards_sap_central_instance_cleanup(self, ssh):
+        """Stop and remove the SAP Central Instance resources in batch mode and apply it."""
+        print("TEST: configuration_batch_wizards_sap_central_instance_cleanup")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_sap_central_instance_cleanup():
+            return False
+        return self._apply_batch_sap_central_instance(ssh, False)
+
+    def _apply_batch_sap_central_instance(self, ssh, present):
+        """Review the SAP Central Instance diff and verify the group and three primitives."""
+        if not self._review_and_apply_batch(('+group ' if present else '-group ') + 'grp_sap_NA0_sapna0ci'):
+            return False
+
+        def sap_central_instance_matches(driver):
+            root = ssh.get_cib()
+            if root is None:
+                return False
+            resources = root.find('./configuration/resources')
+            if resources is None:
+                return False
+            group = resources.find('./group[@id="grp_sap_NA0_sapna0ci"]')
+            members = ['rsc_ip_NA0_sapna0ci', 'rsc_fs_NA0_sapna0ci',
+                       'rsc_sapinst_NA0_DVEBMGS01_sapna0ci']
+            if not present:
+                return (group is None and all(
+                    resources.find(f'.//primitive[@id="{member}"]') is None for member in members))
+            return group is not None and [item.get('id') for item in group.findall('primitive')] == members
+
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(sap_central_instance_matches)
+        except TimeoutException:
+            print("ERROR: The batch SAP Central Instance resource change was not applied to the live CIB")
+            return False
+        print("INFO: The batch SAP Central Instance resource change was applied to the live CIB")
+        return True
+
+    def configuration_batch_wizards_sap_database_instance(self, ssh):
+        """Run the SAP Database Instance wizard in batch mode, review it and apply it."""
+        print("TEST: configuration_batch_wizards_sap_database_instance")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_sap_database_instance():
+            return False
+        return self._apply_batch_sap_database_instance(ssh, True)
+
+    def configuration_batch_wizards_sap_database_instance_cleanup(self, ssh):
+        """Stop and remove the SAP Database Instance resources in batch mode and apply it."""
+        print("TEST: configuration_batch_wizards_sap_database_instance_cleanup")
+        if not self._enter_batch_mode():
+            return False
+        if not self._stop_resource('grp_sapdb_NA0'):
+            return False
+        if not self.remove_rsc('grp_sapdb_NA0'):
+            return False
+        if not self._stop_resource('rsc_sabdb_NA0'):
+            return False
+        if not self.remove_rsc('rsc_sabdb_NA0'):
+            return False
+        if not self._stop_resource('rsc_fs_NA0_sapna0db'):
+            return False
+        if not self.remove_rsc('rsc_fs_NA0_sapna0db'):
+            return False
+        if not self._stop_resource('rsc_ip_NA0_sapna0db'):
+            return False
+        if not self.remove_rsc('rsc_ip_NA0_sapna0db'):
+            return False
+        return self._apply_batch_sap_database_instance(ssh, False)
+
+    def _apply_batch_sap_database_instance(self, ssh, present):
+        """Review the SAP Database Instance diff and verify the group and three primitives."""
+        if not self._review_and_apply_batch(('+group ' if present else '-group ') + 'grp_sapdb_NA0'):
+            return False
+
+        def sap_database_instance_matches(driver):
+            root = ssh.get_cib()
+            if root is None:
+                return False
+            resources = root.find('./configuration/resources')
+            if resources is None:
+                return False
+            group = resources.find('./group[@id="grp_sapdb_NA0"]')
+            members = ['rsc_ip_NA0_sapna0db', 'rsc_fs_NA0_sapna0db',
+                       'rsc_sabdb_NA0']
+            if not present:
+                return (group is None and all(
+                    resources.find(f'.//primitive[@id="{member}"]') is None for member in members))
+            return group is not None and [item.get('id') for item in group.findall('primitive')] == members
+
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(sap_database_instance_matches)
+        except TimeoutException:
+            print("ERROR: The batch SAP Database Instance resource change was not applied to the live CIB")
+            return False
+        print("INFO: The batch SAP Database Instance resource change was applied to the live CIB")
+        return True
+
+    def configuration_batch_wizards_server_apache(self, ssh):
+        """Run the Apache Webserver wizard in batch mode, review it and apply it."""
+        print("TEST: configuration_batch_wizards_server_apache")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_server_apache():
+            return False
+        return self._apply_batch_server_apache(ssh, True)
+
+    def configuration_batch_wizards_server_apache_cleanup(self, ssh):
+        """Stop and remove the Apache Webserver resources in batch mode and apply it."""
+        print("TEST: configuration_batch_wizards_server_apache_cleanup")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_server_apache_cleanup():
+            return False
+        return self._apply_batch_server_apache(ssh, False)
+
+    def _apply_batch_server_apache(self, ssh, present):
+        """Review the Apache Webserver diff and verify the group and two primitives."""
+        if not self._review_and_apply_batch(('+group ' if present else '-group ') + 'g-apache1'):
+            return False
+
+        def server_apache_matches(driver):
+            root = ssh.get_cib()
+            if root is None:
+                return False
+            resources = root.find('./configuration/resources')
+            if resources is None:
+                return False
+            group = resources.find('./group[@id="g-apache1"]')
+            members = ['apache1-vip', 'apache1']
+            if not present:
+                return (group is None and all(
+                    resources.find(f'.//primitive[@id="{member}"]') is None for member in members))
+            return group is not None and [item.get('id') for item in group.findall('primitive')] == members
+
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(server_apache_matches)
+        except TimeoutException:
+            print("ERROR: The batch Apache Webserver resource change was not applied to the live CIB")
+            return False
+        print("INFO: The batch Apache Webserver resource change was applied to the live CIB")
+        return True
+
+    def configuration_batch_wizards_server_haproxy(self, ssh):
+        """Run the HAProxy wizard in batch mode, review it and apply it."""
+        print("TEST: configuration_batch_wizards_server_haproxy")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_server_haproxy():
+            return False
+        return self._apply_batch_resource(ssh, '+primitive haproxy1', 'haproxy1')
+
+    def configuration_batch_wizards_server_haproxy_cleanup(self, ssh):
+        """Stop and remove the HAProxy resource in batch mode and apply its removal."""
+        print("TEST: configuration_batch_wizards_server_haproxy_cleanup")
+        if not self._enter_batch_mode():
+            return False
+        if not self._stop_resource('haproxy1'):
+            return False
+        if not self.configuration_wizards_server_haproxy_cleanup():
+            return False
+        return self._apply_batch_resource(ssh, '-primitive haproxy1', 'haproxy1', present=False)
+
+    def configuration_batch_wizards_server_nginx(self, ssh):
+        """Run the Nginx Webserver wizard in batch mode, review it and apply it."""
+        print("TEST: configuration_batch_wizards_server_nginx")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_server_nginx():
+            return False
+        return self._apply_batch_server_nginx(ssh, True)
+
+    def configuration_batch_wizards_server_nginx_cleanup(self, ssh):
+        """Stop and remove the Nginx Webserver resources in batch mode and apply it."""
+        print("TEST: configuration_batch_wizards_server_nginx_cleanup")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_wizards_server_nginx_cleanup():
+            return False
+        return self._apply_batch_server_nginx(ssh, False)
+
+    def _apply_batch_server_nginx(self, ssh, present):
+        """Review the Nginx Webserver diff and verify the group and two primitives."""
+        if not self._review_and_apply_batch(('+group ' if present else '-group ') + 'g-nginx1'):
+            return False
+
+        def server_nginx_matches(driver):
+            root = ssh.get_cib()
+            if root is None:
+                return False
+            resources = root.find('./configuration/resources')
+            if resources is None:
+                return False
+            group = resources.find('./group[@id="g-nginx1"]')
+            members = ['nginx1-vip', 'nginx1']
+            if not present:
+                return (group is None and all(
+                    resources.find(f'.//primitive[@id="{member}"]') is None for member in members))
+            return group is not None and [item.get('id') for item in group.findall('primitive')] == members
+
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(server_nginx_matches)
+        except TimeoutException:
+            print("ERROR: The batch Nginx Webserver resource change was not applied to the live CIB")
+            return False
+        print("INFO: The batch Nginx Webserver resource change was applied to the live CIB")
+        return True
+
     def monitoring_batch_status_primitive_copy(self, ssh):
         """Copy cool_primitive to dum_primitive in batch mode and apply it."""
         print("TEST: monitoring_batch_status_primitive_copy")
@@ -1523,6 +1852,7 @@ class HawkTestDriver:
         row_xpath = f'//*[@id="resources"]//tr[td[normalize-space(.)="{resource}"]]'
         row = self.find_element(By.XPATH, row_xpath)
         if not row:
+            print(f"ERROR: Couldn't find resource [{resource}] in Status before stopping it")
             return False
         if row.find_elements(By.CSS_SELECTOR, 'a.top i.fa-stop'):
             self.check_and_click_by_xpath(f"Cannot stop [{resource}] before deletion", [
@@ -2795,12 +3125,12 @@ class HawkTestDriver:
         print(f"ERROR: Could not create group [{group}]")
         return False
 
-    def configuration_edit_show(self):
+    def configuration_edit_show(self, present=False, cib_base="/cib/live"):
         """Open Show from Edit Configuration and check the displayed crm configuration."""
         print("TEST: configuration_edit_show: Open Show configuration")
         self.check_edit_conf()
         self.check_and_click_by_xpath("Cannot open Show configuration", [
-            '//a[@href="/cib/live/config"]'
+            f'//a[@href="{cib_base}/config"]'
         ])
         if not self.test_status:
             return False
@@ -2808,15 +3138,34 @@ class HawkTestDriver:
         if not configuration or 'primitive fencing-sbd ' not in configuration.text:
             print("ERROR: Show did not display the fencing-sbd resource configuration")
             return False
+        lines = configuration.text.splitlines()
+        node_lines = []
+        for index, line in enumerate(lines):
+            if line.startswith('node ') and NODE_NAME in line.split():
+                node_lines.append(line)
+                for following in lines[index + 1:]:
+                    if following and not following[0].isspace():
+                        break
+                    node_lines.append(following)
+                break
+        if not node_lines:
+            print("ERROR: Show did not display the current node")
+            return False
+        node_configuration = ' '.join(node_lines)
+        has_utilization = ('utilization' in node_configuration
+                           and ('foo=bar' in node_configuration or 'foo="bar"' in node_configuration))
+        if has_utilization != present:
+            print(f"ERROR: Show node utilization foo=bar presence should be {present}")
+            return False
         print("INFO: Successfully displayed the crm configuration")
         return True
 
-    def configuration_edit_xml(self):
+    def configuration_edit_xml(self, present=False, cib_base="/cib/live"):
         """Open XML from Edit Configuration and check the displayed configuration XML."""
         print("TEST: configuration_edit_xml: Open XML configuration")
         self.check_edit_conf()
         self.check_and_click_by_xpath("Cannot open XML configuration", [
-            '//a[@href="/cib/live/config?xml=true"]'
+            f'//a[@href="{cib_base}/config?xml=true"]'
         ])
         if not self.test_status:
             return False
@@ -2832,8 +3181,78 @@ class HawkTestDriver:
         if root.find('.//primitive[@id="fencing-sbd"]') is None:
             print("ERROR: XML configuration does not contain fencing-sbd")
             return False
+        node = root.find(f'.//nodes/node[@uname="{NODE_NAME}"]')
+        if node is None:
+            print("ERROR: XML configuration does not contain the current node")
+            return False
+        utilization = node.find('./utilization/nvpair[@name="foo"][@value="bar"]')
+        if (utilization is not None) != present:
+            print(f"ERROR: XML node utilization foo=bar presence should be {present}")
+            return False
         print("INFO: Successfully displayed the XML configuration")
         return True
+
+    def configuration_edit_show_updated(self):
+        """Check SHOW after adding the dummy node utilization."""
+        print("TEST: configuration_edit_show_updated")
+        return self.configuration_edit_show(present=True)
+
+    def configuration_edit_show_restored(self):
+        """Check SHOW after removing the dummy node utilization."""
+        print("TEST: configuration_edit_show_restored")
+        return self.configuration_edit_show(present=False)
+
+    def configuration_edit_xml_updated(self):
+        """Check XML after adding the dummy node utilization."""
+        print("TEST: configuration_edit_xml_updated")
+        return self.configuration_edit_xml(present=True)
+
+    def configuration_edit_xml_restored(self):
+        """Check XML after removing the dummy node utilization."""
+        print("TEST: configuration_edit_xml_restored")
+        return self.configuration_edit_xml(present=False)
+
+    def configuration_batch_edit_show(self):
+        """Check the batch SHOW view with foo=bar absent."""
+        print("TEST: configuration_batch_edit_show")
+        if not self._enter_batch_mode():
+            return False
+        return self.configuration_edit_show(present=False, cib_base="/cib/hacluster")
+
+    def configuration_batch_edit_show_updated(self):
+        """Check the batch SHOW view with foo=bar present."""
+        print("TEST: configuration_batch_edit_show_updated")
+        if not self._enter_batch_mode():
+            return False
+        return self.configuration_edit_show(present=True, cib_base="/cib/hacluster")
+
+    def configuration_batch_edit_show_restored(self):
+        """Check the batch SHOW view with foo=bar absent."""
+        print("TEST: configuration_batch_edit_show_restored")
+        if not self._enter_batch_mode():
+            return False
+        return self.configuration_edit_show(present=False, cib_base="/cib/hacluster")
+
+    def configuration_batch_edit_xml(self):
+        """Check the batch XML view with foo=bar absent."""
+        print("TEST: configuration_batch_edit_xml")
+        if not self._enter_batch_mode():
+            return False
+        return self.configuration_edit_xml(present=False, cib_base="/cib/hacluster")
+
+    def configuration_batch_edit_xml_updated(self):
+        """Check the batch XML view with foo=bar present."""
+        print("TEST: configuration_batch_edit_xml_updated")
+        if not self._enter_batch_mode():
+            return False
+        return self.configuration_edit_xml(present=True, cib_base="/cib/hacluster")
+
+    def configuration_batch_edit_xml_restored(self):
+        """Check the batch XML view with foo=bar absent."""
+        print("TEST: configuration_batch_edit_xml_restored")
+        if not self._enter_batch_mode():
+            return False
+        return self.configuration_edit_xml(present=False, cib_base="/cib/hacluster")
 
     def configuration_cluster_options_check(self, ssh):
         '''
@@ -4133,9 +4552,12 @@ class HawkTestDriver:
     def configuration_wizards_nfs_server_cleanup(self):
         """Remove the NFS group and export, retaining the base filesystem fixture."""
         print("TEST: configuration_wizards_nfs_server_cleanup: Remove NFS Server wizard resources")
+        if not self._stop_resource('g-nfs'):
+            return False
         if not self.remove_rsc('g-nfs'):
             return False
-        self.driver.refresh()
+        if not self._stop_resource('exportfs'):
+            return False
         return self.remove_rsc('exportfs')
 
     def configuration_wizards_nfs_server_lvm_drbd(self):
@@ -4260,15 +4682,20 @@ class HawkTestDriver:
     def configuration_wizards_sap_ascs_cleanup(self):
         """Remove the group and three primitives created by the SAP ASCS wizard."""
         print("TEST: configuration_wizards_sap_ascs_cleanup: Remove SAP ASCS wizard resources")
+        if not self._stop_resource('grp_sap_NA0_sapna0as'):
+            return False
         if not self.remove_rsc('grp_sap_NA0_sapna0as'):
             return False
-        self.driver.refresh()
+        if not self._stop_resource('rsc_sapinst_NA0_ASCS00_sapna0as'):
+            return False
         if not self.remove_rsc('rsc_sapinst_NA0_ASCS00_sapna0as'):
             return False
-        self.driver.refresh()
+        if not self._stop_resource('rsc_fs_NA0_sapna0as'):
+            return False
         if not self.remove_rsc('rsc_fs_NA0_sapna0as'):
             return False
-        self.driver.refresh()
+        if not self._stop_resource('rsc_ip_NA0_sapna0as'):
+            return False
         return self.remove_rsc('rsc_ip_NA0_sapna0as')
 
     def configuration_wizards_sap_central_instance(self):
@@ -4318,15 +4745,20 @@ class HawkTestDriver:
     def configuration_wizards_sap_central_instance_cleanup(self):
         """Remove the group and three primitives created by the SAP Central wizard."""
         print("TEST: configuration_wizards_sap_central_instance_cleanup: Remove SAP Central wizard resources")
+        if not self._stop_resource('grp_sap_NA0_sapna0ci'):
+            return False
         if not self.remove_rsc('grp_sap_NA0_sapna0ci'):
             return False
-        self.driver.refresh()
+        if not self._stop_resource('rsc_sapinst_NA0_DVEBMGS01_sapna0ci'):
+            return False
         if not self.remove_rsc('rsc_sapinst_NA0_DVEBMGS01_sapna0ci'):
             return False
-        self.driver.refresh()
+        if not self._stop_resource('rsc_fs_NA0_sapna0ci'):
+            return False
         if not self.remove_rsc('rsc_fs_NA0_sapna0ci'):
             return False
-        self.driver.refresh()
+        if not self._stop_resource('rsc_ip_NA0_sapna0ci'):
+            return False
         return self.remove_rsc('rsc_ip_NA0_sapna0ci')
 
     def configuration_wizards_sap_database_instance(self):
@@ -4687,12 +5119,16 @@ class HawkTestDriver:
     def configuration_wizards_server_apache_cleanup(self):
         """Remove the resources created by the Apache Webserver wizard."""
         print("TEST: configuration_wizards_server_apache_cleanup: Remove Apache Webserver wizard resources")
+        if not self._stop_resource('g-apache1'):
+            return False
         if not self.remove_rsc('g-apache1'):
             return False
-        self.driver.refresh()
+        if not self._stop_resource('apache1'):
+            return False
         if not self.remove_rsc('apache1'):
             return False
-        self.driver.refresh()
+        if not self._stop_resource('apache1-vip'):
+            return False
         return self.remove_rsc('apache1-vip')
 
     def configuration_wizards_server_haproxy(self):
@@ -4778,12 +5214,16 @@ class HawkTestDriver:
     def configuration_wizards_server_nginx_cleanup(self):
         """Remove the resources created by the Nginx Webserver wizard."""
         print("TEST: configuration_wizards_server_nginx_cleanup: Remove Nginx Webserver wizard resources")
+        if not self._stop_resource('g-nginx1'):
+            return False
         if not self.remove_rsc('g-nginx1'):
             return False
-        self.driver.refresh()
+        if not self._stop_resource('nginx1'):
+            return False
         if not self.remove_rsc('nginx1'):
             return False
-        self.driver.refresh()
+        if not self._stop_resource('nginx1-vip'):
+            return False
         return self.remove_rsc('nginx1-vip')
 
     def configuration_wizards_system_cryptctl(self):
