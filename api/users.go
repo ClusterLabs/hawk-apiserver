@@ -7,13 +7,22 @@ import (
 
 // Serve the ACL target overview and shared Create/Edit form.
 func UsersHandler(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == "/cib/live/users/new" || r.URL.Path == "/cib/live/users/new/" {
+	base := "/cib/live"
+	if strings.HasPrefix(r.URL.Path, batchBase+"/") {
+		base = batchBase
+	}
+	if r.URL.Path == base+"/users/new" || r.URL.Path == base+"/users/new/" {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		renderTemplate(w, "user_new", map[string]any{"Title": "Create ACL Target"})
+		data := map[string]any{"Title": "Create ACL Target", "CIBBase": base}
+		if base == batchBase {
+			data["BatchMode"] = true
+			data["BatchConfig"] = map[string]string{"base": batchBase, "api": batchAPI, "id": batchID}
+		}
+		renderTemplate(w, "user_new", data)
 		return
 	}
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
@@ -30,10 +39,6 @@ func UsersHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		renderTemplate(w, "user_new", data)
 		return
-	}
-	base := "/cib/live"
-	if strings.HasPrefix(r.URL.Path, batchBase+"/") {
-		base = batchBase
 	}
 	if r.URL.Path != base+"/users" && r.URL.Path != base+"/users/" || r.Method == http.MethodPost {
 		if Routehandler != nil {
