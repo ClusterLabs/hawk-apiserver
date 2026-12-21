@@ -155,13 +155,22 @@ func loadACLRoles(ctx context.Context, run clusterConfigCommand) (aclRolesState,
 	return state, nil
 }
 func RolesHandler(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == "/cib/live/roles/new" || r.URL.Path == "/cib/live/roles/new/" {
+	base := "/cib/live"
+	if strings.HasPrefix(r.URL.Path, batchBase+"/") {
+		base = batchBase
+	}
+	if r.URL.Path == base+"/roles/new" || r.URL.Path == base+"/roles/new/" {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
 			http.Error(w, "Method not allowed", 405)
 			return
 		}
-		renderTemplate(w, "role_edit", map[string]any{"Title": "Create Role", "Creating": true})
+		data := map[string]any{"Title": "Create Role", "Creating": true, "CIBBase": base}
+		if base == batchBase {
+			data["BatchMode"] = true
+			data["BatchConfig"] = map[string]string{"base": batchBase, "api": batchAPI, "id": batchID}
+		}
+		renderTemplate(w, "role_edit", data)
 		return
 	}
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
@@ -180,10 +189,6 @@ func RolesHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	base := "/cib/live"
-	if strings.HasPrefix(r.URL.Path, batchBase+"/") {
-		base = batchBase
-	}
 	if r.URL.Path != base+"/roles" && r.URL.Path != base+"/roles/" {
 		if Routehandler != nil {
 			Routehandler.ServeHTTP(w, r)
