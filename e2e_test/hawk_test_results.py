@@ -5,9 +5,6 @@
 import time
 import json
 
-from hawk_test_driver import HawkTestDriver
-from hawk_test_ssh import HawkTestSSH
-
 
 class ResultSet:
     '''
@@ -17,19 +14,8 @@ class ResultSet:
         '''
         Constructor function to initialize mandatory data for results_set
         '''
-        # list my_tests stores callable functions of test cases
-        # from HawkTestDriver methods with menu-based test prefixes
-        self.my_tests = []
         self.start_time = time.time()
-        for func in dir(HawkTestDriver):
-            if func.startswith(('monitoring_', 'troubleshooting_', 'configuration_')) and callable(getattr(HawkTestDriver, func)):
-                self.my_tests.append(func)
-        # dict results_set initialize
         self.results_set = {'tests': [], 'info': {}, 'summary': {}}
-        # prepare results for each test case
-        for test in self.my_tests:
-            auxd = {'name': test, 'test_index': 0, 'outcome': 'failed'}
-            self.results_set['tests'].append(auxd)
         # set initial values for self.results_set['info']
         self.results_set['info']['timestamp'] = time.time()
         with open('/etc/os-release', encoding="utf-8") as file:
@@ -40,19 +26,7 @@ class ResultSet:
         # set initial values for self.results_set['summary']
         self.results_set['summary']['duration'] = 0
         self.results_set['summary']['passed'] = 0
-        self.results_set['summary']['num_tests'] = len(self.my_tests)
-
-    def add_ssh_tests(self):
-        '''
-        Append callable functions of test cases
-        from HawkTestSSH methods starts with verify_
-        '''
-        for func in dir(HawkTestSSH):
-            if func.startswith('verify_') and callable(getattr(HawkTestSSH, func)):
-                self.my_tests.append(func)
-                auxd = {'name': str(func), 'test_index': 0, 'outcome': 'failed'}
-                self.results_set['tests'].append(auxd)
-        self.results_set['summary']['num_tests'] = len(self.my_tests)
+        self.results_set['summary']['num_tests'] = 0
 
     def logresults(self, filename):
         '''
@@ -73,17 +47,15 @@ class ResultSet:
             ValueError: status cannot match requirement
         '''
         if status not in ['passed', 'failed', 'skipped']:
-            raise ValueError('test status must be either [passed] or [failed]')
-        if status == 'passed' and \
-                self.results_set['tests'][self.my_tests.index(testname)]['outcome'] != 'passed':
-            self.results_set['summary']['passed'] += 1
-        elif status == 'failed' and \
-                self.results_set['tests'][self.my_tests.index(testname)]['outcome'] != 'failed':
-            self.results_set['summary']['passed'] -= 1
-        elif status == 'skipped' and \
-                self.results_set['tests'][self.my_tests.index(testname)]['outcome'] != 'skipped':
-            self.results_set['summary']['num_tests'] -= 1
-        self.results_set['tests'][self.my_tests.index(testname)]['outcome'] = status
+            raise ValueError('test status must be passed, failed or skipped')
+        tests = self.results_set['tests']
+        result = next((test for test in tests if test['name'] == testname), None)
+        if result is None:
+            result = {'name': testname, 'test_index': 0}
+            tests.append(result)
+        result['outcome'] = status
+        self.results_set['summary']['passed'] = sum(test['outcome'] == 'passed' for test in tests)
+        self.results_set['summary']['num_tests'] = sum(test['outcome'] != 'skipped' for test in tests)
         self.results_set['summary']['duration'] = time.time() - self.start_time
         self.results_set['info']['timestamp'] = time.time()
 

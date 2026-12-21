@@ -360,6 +360,7 @@ class HawkTestDriver:
             *extra  :       extra parameters required by
                             some of the specific tests which this function calls
         '''
+        results.set_test_status(testname, 'failed')
         self.test_status = True    # Clear internal test status before testing
         self._connect()
         if self._do_login():
@@ -3369,6 +3370,42 @@ class HawkTestDriver:
         return self.test_status
 
 
+    def configuration_batch_cluster_acl_enable(self, ssh):
+        """Enable ACLs in the shadow CIB, apply it and leave them enabled."""
+        print("TEST: configuration_batch_cluster_acl_enable")
+        root = ssh.get_cib()
+        if root is None:
+            return False
+        original = [prop.get('value') for prop in root.findall(
+            './configuration/crm_config/cluster_property_set/nvpair[@name="enable-acl"]')]
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_cluster_acl_enable():
+            return False
+        root = ssh.get_cib()
+        if root is None:
+            return False
+        current = [prop.get('value') for prop in root.findall(
+            './configuration/crm_config/cluster_property_set/nvpair[@name="enable-acl"]')]
+        if current != original:
+            print("ERROR: Enabling ACLs in batch mode changed the live CIB before Apply")
+            return False
+        if not self._review_and_apply_batch('enable-acl=true' if original != ['true'] else ''):
+            return False
+
+        def acl_enabled(driver):
+            root = ssh.get_cib()
+            return root is not None and root.find(
+                './configuration/crm_config/cluster_property_set/nvpair[@name="enable-acl"][@value="true"]') is not None
+
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(acl_enabled)
+        except TimeoutException:
+            print("ERROR: Batch enable-acl=true was not applied to the live CIB")
+            return False
+        print("INFO: Applied enable-acl=true to the live CIB")
+        return True
+
     def configuration_cluster_acl_enable(self):
         """Enable ACLs through Cluster Configuration and leave them enabled."""
         print("TEST: configuration_cluster_acl_enable: Set enable-acl=true")
@@ -3404,13 +3441,66 @@ class HawkTestDriver:
         print("INFO: Successfully enabled ACLs")
         return True
 
-    def configuration_roles_role_add(self, role="dummy-role"):
+    def configuration_batch_roles_role_add(self, ssh, role="dummy-role"):
+        """Create a role through the batch editor, review it and apply it."""
+        print(f"TEST: configuration_batch_roles_role_add: Create {role}")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_roles_role_add(role, cib_base="/cib/hacluster"):
+            return False
+        return self._apply_batch_role(ssh, 'role ' + role, role, 'read')
+
+    def configuration_batch_roles_role_update(self, ssh):
+        """Change dummy-role to write access in batch mode and apply it."""
+        print("TEST: configuration_batch_roles_role_update: Update dummy-role")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_roles_role_update(cib_base="/cib/hacluster"):
+            return False
+        return self._apply_batch_role(ssh, 'write', 'dummy-role', 'write')
+
+    def configuration_batch_roles_role_delete(self, ssh, role="dummy-role"):
+        """Delete a role through the batch Roles table and apply its removal."""
+        print(f"TEST: configuration_batch_roles_role_delete: Delete {role}")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_roles_role_delete(role, cib_base="/cib/hacluster"):
+            return False
+        return self._apply_batch_role(ssh, '-role ' + role, role, None)
+
+    def _apply_batch_role(self, ssh, expected_change, role, right):
+        """Review the role diff and verify its permission or removal in the live CIB."""
+        if not self._review_and_apply_batch(expected_change):
+            return False
+
+        def role_matches(driver):
+            root = ssh.get_cib()
+            if root is None:
+                return False
+            item = root.find(f'./configuration/acls/acl_role[@id="{role}"]')
+            if right is None:
+                return item is None
+            if item is None:
+                return False
+            permissions = item.findall('acl_permission')
+            return (len(permissions) == 1 and permissions[0].get('kind') == right
+                    and permissions[0].get('xpath') == "//primitive[@id='fencing-sbd']")
+
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(role_matches)
+        except TimeoutException:
+            print(f"ERROR: Batch role [{role}] permission was not applied to the live CIB")
+            return False
+        print(f"INFO: Applied batch change for role [{role}]")
+        return True
+
+    def configuration_roles_role_add(self, role="dummy-role", cib_base="/cib/live"):
         """Create dummy-role with read access to fencing-sbd."""
         print(f"TEST: configuration_roles_role_add: Create {role}")
         self.click_if_major_version("15", 'configuration')
         if not self.click_on('Roles'):
             return False
-        self.check_and_click_by_xpath("Cannot open Create Role", ['//a[@href="/cib/live/roles/new"]'])
+        self.check_and_click_by_xpath("Cannot open Create Role", [f'//a[@href="{cib_base}/roles/new"]'])
         if not self.test_status:
             return False
         try:
@@ -3428,7 +3518,7 @@ class HawkTestDriver:
             if not self.test_status or not self.verify_success():
                 return False
             self.driver.refresh()
-            link = self.find_element(By.XPATH, f'//a[@href="/cib/live/roles/{role}/edit"]')
+            link = self.find_element(By.XPATH, f'//a[@href="{cib_base}/roles/{role}/edit"]')
             if not link:
                 print("ERROR: Couldn't find dummy-role after creation")
                 return False
@@ -3438,14 +3528,14 @@ class HawkTestDriver:
         print("INFO: Successfully created dummy-role")
         return True
 
-    def configuration_roles_role_update(self):
+    def configuration_roles_role_update(self, cib_base="/cib/live"):
         """Change dummy-role from read to write access for fencing-sbd."""
         print("TEST: configuration_roles_role_update: Update dummy-role")
         self.click_if_major_version("15", 'configuration')
         if not self.click_on('Roles'):
             return False
         self.check_and_click_by_xpath("Cannot edit dummy-role", [
-            '//a[@href="/cib/live/roles/dummy-role/edit"]'
+            f'//a[@href="{cib_base}/roles/dummy-role/edit"]'
         ])
         if not self.test_status:
             return False
@@ -3477,14 +3567,14 @@ class HawkTestDriver:
         print("INFO: Successfully updated dummy-role")
         return True
 
-    def configuration_roles_role_delete(self, role="dummy-role"):
+    def configuration_roles_role_delete(self, role="dummy-role", cib_base="/cib/live"):
         """Delete dummy-role through the Roles table."""
         print(f"TEST: configuration_roles_role_delete: Delete {role}")
         self.click_if_major_version("15", 'configuration')
         if not self.click_on('Roles'):
             return False
         self.check_and_click_by_xpath("Cannot delete dummy-role", [
-            f'//a[@href="/cib/live/roles/{role}" and contains(@class, "delete")]',
+            f'//a[@href="{cib_base}/roles/{role}" and contains(@class, "delete")]',
             Xpath.COMMIT_BTN_DANGER
         ])
         if not self.test_status or not self.verify_success():
@@ -3493,7 +3583,7 @@ class HawkTestDriver:
         try:
             WebDriverWait(self.driver, 60 * self.timeout_scale).until(
                 EC.presence_of_element_located((By.CSS_SELECTOR, 'table.roles[aria-busy="false"] tbody')))
-            if self.driver.find_elements(By.XPATH, f'//a[@href="/cib/live/roles/{role}/edit"]'):
+            if self.driver.find_elements(By.XPATH, f'//a[@href="{cib_base}/roles/{role}/edit"]'):
                 print("ERROR: dummy-role was not deleted")
                 return False
         except TimeoutException:
@@ -3502,14 +3592,63 @@ class HawkTestDriver:
         print("INFO: Successfully deleted dummy-role")
         return True
 
-    def configuration_targets_target_add(self):
+    def configuration_batch_targets_target_add(self, ssh):
+        """Add dummy-target in batch mode and apply the change."""
+        print("TEST: configuration_batch_targets_target_add")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_targets_target_add(cib_base="/cib/hacluster"):
+            return False
+        return self._apply_batch_target(ssh, 'dummy-target', 'dummy-role')
+
+    def configuration_batch_targets_target_update(self, ssh):
+        """Update dummy-target in batch mode and apply the change."""
+        print("TEST: configuration_batch_targets_target_update")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_targets_target_update(cib_base="/cib/hacluster"):
+            return False
+        return self._apply_batch_target(ssh, 'dummy-role2', 'dummy-role2')
+
+    def configuration_batch_targets_target_delete(self, ssh):
+        """Delete dummy-target in batch mode and apply the change."""
+        print("TEST: configuration_batch_targets_target_delete")
+        if not self._enter_batch_mode():
+            return False
+        if not self.configuration_targets_target_delete(cib_base="/cib/hacluster"):
+            return False
+        return self._apply_batch_target(ssh, 'dummy-target', None)
+
+    def _apply_batch_target(self, ssh, expected_change, role):
+        """Review the target diff and verify its live role assignment or deletion."""
+        if not self._review_and_apply_batch(expected_change):
+            return False
+
+        def target_matches(driver):
+            root = ssh.get_cib()
+            if root is None:
+                return False
+            target = root.find('./configuration/acls/acl_target[@id="dummy-target"]')
+            if role is None:
+                return target is None
+            return target is not None and [item.get('id') for item in target.findall('role')] == [role]
+
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(target_matches)
+        except TimeoutException:
+            print("ERROR: Batch target change was not applied to the live CIB")
+            return False
+        print("INFO: Applied batch target change to the live CIB")
+        return True
+
+    def configuration_targets_target_add(self, cib_base="/cib/live"):
         """Create dummy-target with dummy-role assigned."""
         print("TEST: configuration_targets_target_add: Create dummy-target")
         self.click_if_major_version("15", 'configuration')
         if not self.click_on('Targets'):
             return False
         self.check_and_click_by_xpath("Cannot open Create ACL Target", [
-            '//a[@href="/cib/live/users/new"]'
+            f'//a[@href="{cib_base}/users/new"]'
         ])
         if not self.test_status:
             return False
@@ -3525,7 +3664,7 @@ class HawkTestDriver:
             if not self.test_status or not self.verify_success():
                 return False
             self.driver.refresh()
-            if not self.find_element(By.XPATH, '//a[@href="/cib/live/users/dummy-target/edit"]'):
+            if not self.find_element(By.XPATH, f'//a[@href="{cib_base}/users/dummy-target/edit"]'):
                 print("ERROR: Couldn't find dummy-target after creation")
                 return False
         except TimeoutException:
@@ -3534,14 +3673,14 @@ class HawkTestDriver:
         print("INFO: Successfully created dummy-target")
         return True
 
-    def configuration_targets_target_update(self):
+    def configuration_targets_target_update(self, cib_base="/cib/live"):
         """Change dummy-target from dummy-role to dummy-role2."""
         print("TEST: configuration_targets_target_update: Update dummy-target")
         self.click_if_major_version("15", 'configuration')
         if not self.click_on('Targets'):
             return False
         self.check_and_click_by_xpath("Cannot edit dummy-target", [
-            '//a[@href="/cib/live/users/dummy-target/edit"]'
+            f'//a[@href="{cib_base}/users/dummy-target/edit"]'
         ])
         if not self.test_status:
             return False
@@ -3569,14 +3708,14 @@ class HawkTestDriver:
         print("INFO: Successfully updated dummy-target")
         return True
 
-    def configuration_targets_target_delete(self):
+    def configuration_targets_target_delete(self, cib_base="/cib/live"):
         """Delete dummy-target through the Targets table."""
         print("TEST: configuration_targets_target_delete: Delete dummy-target")
         self.click_if_major_version("15", 'configuration')
         if not self.click_on('Targets'):
             return False
         self.check_and_click_by_xpath("Cannot delete dummy-target", [
-            '//a[@href="/cib/live/users/dummy-target" and contains(@class, "delete")]',
+            f'//a[@href="{cib_base}/users/dummy-target" and contains(@class, "delete")]',
             Xpath.COMMIT_BTN_DANGER
         ])
         if not self.test_status or not self.verify_success():
@@ -3585,7 +3724,7 @@ class HawkTestDriver:
         try:
             WebDriverWait(self.driver, 60 * self.timeout_scale).until(
                 EC.presence_of_element_located((By.CSS_SELECTOR, 'table.users[aria-busy="false"] tbody')))
-            if self.driver.find_elements(By.XPATH, '//a[@href="/cib/live/users/dummy-target/edit"]'):
+            if self.driver.find_elements(By.XPATH, f'//a[@href="{cib_base}/users/dummy-target/edit"]'):
                 print("ERROR: dummy-target was not deleted")
                 return False
         except TimeoutException:
@@ -5356,6 +5495,37 @@ class HawkTestDriver:
         '''
         print("TEST: configuration_wizards_basic_virtual_ip_cleanup: Remove virtual IP")
         return self.remove_rsc("vip")
+
+    def monitoring_batch_status_node_fence(self):
+        """Simulate node fencing in batch mode, review the event and discard it."""
+        print("TEST: monitoring_batch_status_node_fence")
+        if not self._enter_batch_mode():
+            return False
+        if not self.monitoring_status_node_fence():
+            return False
+        self.check_and_click_by_xpath("Cannot show the simulated fencing event", [
+            '//*[@id="btn-show-batch"]'])
+        if not self.test_status:
+            return False
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                lambda driver: f'node {NODE_NAME} unclean' in driver.find_element(
+                    By.CSS_SELECTOR, '.batch-show-dialog').text)
+        except TimeoutException:
+            print("ERROR: The simulated node fencing event was not shown")
+            return False
+        self.check_and_click_by_xpath("Cannot discard simulated fencing", [
+            '//div[contains(@class, "batch-show-dialog")]//button[contains(@class, "cancel")]',
+            '//*[@id="btn-discard-batch"]', Xpath.COMMIT_BTN_DANGER])
+        if not self.test_status:
+            return False
+        try:
+            WebDriverWait(self.driver, 60 * self.timeout_scale).until(
+                EC.url_contains('/cib/live'))
+        except TimeoutException:
+            print("ERROR: Discard did not return to live mode")
+            return False
+        return True
 
     def monitoring_status_node_fence(self):
         '''
