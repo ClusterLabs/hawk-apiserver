@@ -5496,12 +5496,12 @@ class HawkTestDriver:
         print("TEST: configuration_wizards_basic_virtual_ip_cleanup: Remove virtual IP")
         return self.remove_rsc("vip")
 
-    def monitoring_batch_status_node_fence(self):
+    def monitoring_batch_status_node_fence(self, node):
         """Simulate node fencing in batch mode, review the event and discard it."""
         print("TEST: monitoring_batch_status_node_fence")
         if not self._enter_batch_mode():
             return False
-        if not self.monitoring_status_node_fence():
+        if not self.monitoring_status_node_fence(node):
             return False
         self.check_and_click_by_xpath("Cannot show the simulated fencing event", [
             '//*[@id="btn-show-batch"]'])
@@ -5509,7 +5509,7 @@ class HawkTestDriver:
             return False
         try:
             WebDriverWait(self.driver, 60 * self.timeout_scale).until(
-                lambda driver: f'node {NODE_NAME} unclean' in driver.find_element(
+                lambda driver: f'node {node} unclean' in driver.find_element(
                     By.CSS_SELECTOR, '.batch-show-dialog').text)
         except TimeoutException:
             print("ERROR: The simulated node fencing event was not shown")
@@ -5527,20 +5527,21 @@ class HawkTestDriver:
             return False
         return True
 
-    def monitoring_status_node_fence(self):
-        '''
-        Fence first node
-        Returns:
-            boolean: True for successful and False for failure
-        '''
-        print("TEST: monitoring_status_node_fence")
-        self.click_on('Nodes')
-        self.check_and_click_by_xpath("Click on Nodes", [Xpath.OPERATIONS])
-        self.click_on('Fence')
-        self.check_and_click_by_xpath("Could not fence first node",
-                                      [Xpath.COMMIT_BTN_DANGER])
-        if self.verify_success():
-            print("INFO: First node successfully fenced")
+    def monitoring_status_node_fence(self, node):
+        """Fence the explicitly selected second node from the primary web interface."""
+        print(f"TEST: monitoring_status_node_fence: Fence {node}")
+        if not node or node == NODE_NAME:
+            print("ERROR: Refusing to fence the tested server")
+            return False
+        self.driver.refresh()
+        self.check_and_click_by_xpath(f"Cannot fence node [{node}]", [
+            Xpath.HREF_NODES,
+            f'//*[@id="nodes"]//tr[td[normalize-space(.)="{node}"]]//button[contains(@class, "dropdown-toggle")]',
+            f'//*[@id="nodes"]//tr[td[normalize-space(.)="{node}"]]//a[normalize-space(.)="Fence"]',
+            Xpath.COMMIT_BTN_DANGER
+        ])
+        if self.test_status and self.verify_success():
+            print(f"INFO: Successfully fenced node [{node}]")
             return True
-        print("ERROR: Could not fence first node")
+        print(f"ERROR: Could not fence node [{node}]")
         return False
