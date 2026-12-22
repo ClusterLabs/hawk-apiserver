@@ -79,3 +79,47 @@ func TestNewRolePage(t *testing.T) {
 	RolesHandler(w, httptest.NewRequest("POST", "/cib/live/roles/new", nil))
 	require.Equal(t, 405, w.Code)
 }
+
+func TestBatchNewRolePage(t *testing.T) {
+	configViewTestDirectory(t)
+	for _, path := range []string{batchBase + "/roles/new", batchBase + "/roles/new/"} {
+		w := httptest.NewRecorder()
+		RolesHandler(w, httptest.NewRequest("GET", path, nil))
+		require.Equal(t, 200, w.Code)
+		for _, text := range []string{"Create Role", `id="new_role"`, `data-create-mode="true"`, `href="` + batchBase + `/roles"`, `id="btn-show-batch"`, `id="batch-notifications"`, `batch.js`, `role_edit.js`} {
+			require.Contains(t, w.Body.String(), text)
+		}
+		require.NotContains(t, w.Body.String(), `href="/cib/live/`)
+		require.NotContains(t, w.Body.String(), `id="delete-role"`)
+		w = httptest.NewRecorder()
+		RolesHandler(w, httptest.NewRequest("POST", path, nil))
+		require.Equal(t, 405, w.Code)
+	}
+}
+
+func TestBatchCreateACLRole(t *testing.T) {
+	backend, calls := batchTestBackend(t)
+	original := backend.run
+	backend.run = func(ctx context.Context, live bool, name string, args []string, input string) ([]byte, error) {
+		out, err := original(ctx, live, name, args, input)
+		if name == "pacemakerd" || name == "cibadmin" {
+			return rolesTestRunner(ctx, name, args, input)
+		}
+		return out, err
+	}
+	response := batchTestRequest(backend, "POST", "acl/roles/create", `{"id":"dummy-role","rules":[{"right":"read","xpath":"//resources"}]}`)
+	require.Equal(t, 201, response.Code, response.Body.String())
+	last := (*calls)[len(*calls)-1]
+	require.Equal(t, "crm", last.name)
+	require.Equal(t, []string{"configure"}, last.args)
+	require.Equal(t, "role dummy-role read 'xpath://resources'\n", last.input)
+	for _, call := range *calls {
+		require.False(t, call.live)
+	}
+	*calls = nil
+	response = batchTestRequest(backend, "POST", "acl/roles/create", `{"id":"a-role","rules":[{"right":"read","xpath":"//resources"}]}`)
+	require.Equal(t, 422, response.Code)
+	for _, call := range *calls {
+		require.NotEqual(t, "crm", call.name)
+	}
+}
