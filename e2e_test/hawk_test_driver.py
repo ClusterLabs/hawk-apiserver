@@ -1957,11 +1957,11 @@ class HawkTestDriver:
         return self.test_status
 
     def monitoring_status_node_recent_events(self, primitive):
-        """Check all four resource operations in the node Recent events dialog."""
+        """Check completed local resource operations, allowing probes on non-hosting nodes."""
         print(f"TEST: monitoring_status_node_recent_events: Check recent events for {primitive}")
         self.check_and_click_by_xpath("Click on Nodes", [Xpath.HREF_NODES])
         self.check_and_click_by_xpath("Cannot open node Recent events", [
-            '//*[@id="nodes"]//a[contains(@class, "events") and @title="Recent events"]'
+            f'//*[@id="nodes"]//tr[td[normalize-space(.)="{NODE_NAME}"]]//a[contains(@class, "events") and @title="Recent events"]'
         ])
         if not self.test_status:
             return False
@@ -1977,34 +1977,37 @@ class HawkTestDriver:
         event = self.find_element(By.XPATH,
             '//*[@id="modal-popup" or @id="modal"]//tr['
             f'td[2][normalize-space(.)="{primitive}"] and '
-            f'td[3][normalize-space(.)="{primitive}_start_0"] and '
-            'td[5][starts-with(normalize-space(.), "started")] and '
+            f'((td[3][normalize-space(.)="{primitive}_start_0"] and '
+            'td[5][starts-with(normalize-space(.), "started")]) or '
+            f'(td[3][normalize-space(.)="{primitive}_monitor_0"] and td[1][normalize-space(.)="7"])) and '
             'td[8]//i[contains(@class, "fa-check")]]')
         if not event:
-            print(f"ERROR: Recent events do not show [{primitive}_start_0], started and complete")
+            print(f"ERROR: Recent events do not show a completed start or not-running probe for [{primitive}]")
             return False
-        event = self.find_element(By.XPATH,
-            '//*[@id="modal-popup" or @id="modal"]//tr['
-            f'td[2][normalize-space(.)="{primitive}"] and '
-            f'td[3][normalize-space(.)="{primitive}_monitor_13000"] and '
-            'td[5][starts-with(normalize-space(.), "started")] and '
-            'td[8]//i[contains(@class, "fa-check")]]')
-        if not event:
-            print(f"ERROR: Recent events do not show [{primitive}_monitor_13000], started and complete")
-            return False
+        if event.find_elements(By.XPATH, f'./td[3][normalize-space(.)="{primitive}_start_0"]'):
+            event = self.find_element(By.XPATH,
+                '//*[@id="modal-popup" or @id="modal"]//tr['
+                f'td[2][normalize-space(.)="{primitive}"] and '
+                f'td[3][normalize-space(.)="{primitive}_monitor_13000"] and '
+                'td[5][starts-with(normalize-space(.), "started")] and '
+                'td[8]//i[contains(@class, "fa-check")]]')
+            if not event:
+                print(f"ERROR: Recent events do not show [{primitive}_monitor_13000], started and complete")
+                return False
         event = self.find_element(By.XPATH,
             '//*[@id="modal-popup" or @id="modal"]//tr['
             'td[2][normalize-space(.)="fencing-sbd"] and '
-            'td[3][normalize-space(.)="fencing-sbd_start_0"] and '
-            'td[5][starts-with(normalize-space(.), "started")] and '
+            '((td[3][normalize-space(.)="fencing-sbd_start_0"] and '
+            'td[5][starts-with(normalize-space(.), "started")]) or '
+            '(td[3][normalize-space(.)="fencing-sbd_monitor_0"] and td[1][normalize-space(.)="7"])) and '
             'td[8]//i[contains(@class, "fa-check")]]')
         if not event:
-            print("ERROR: Recent events do not show [fencing-sbd_start_0], started and complete")
+            print("ERROR: Recent events do not show a completed start or not-running probe for [fencing-sbd]")
             return False
         self.check_and_click_by_xpath("Cannot close Recent events", [Xpath.DISMISS_MODAL])
         if not self.test_status:
             return False
-        print("INFO: Recent events show all four expected operations, states and completion flags")
+        print("INFO: Recent events show the expected local operations and completion flags")
         return True
 
     def monitoring_status_node_state_clear(self):
