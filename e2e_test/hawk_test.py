@@ -131,8 +131,7 @@ def run_monitoring(args, browser, results, ssh, test_version):
     browser.test('monitoring_dashboard_cluster_add', results, cluster)
     browser.test('monitoring_dashboard_cluster_delete', results, cluster)
     if args.slave:
-        browser.addr = args.slave
-        browser.test('monitoring_status_node_fence', results)
+        browser.test('monitoring_status_node_fence', results, args.fencing_node)
     else:
         results.set_test_status('monitoring_status_node_fence', 'skipped')
 
@@ -159,12 +158,7 @@ def run_monitoring_batch(args, browser, results, ssh, test_version):
     browser.test('monitoring_batch_status_primitive_delete', results, primitive, ssh)
     ssh.verify_primitive_removed(primitive, results)
     if args.slave:
-        original_addr = browser.addr
-        try:
-            browser.addr = args.slave
-            browser.test('monitoring_batch_status_node_fence', results)
-        finally:
-            browser.addr = original_addr
+        browser.test('monitoring_batch_status_node_fence', results, args.fencing_node)
     else:
         results.set_test_status('monitoring_batch_status_node_fence', 'skipped')
 
@@ -431,6 +425,15 @@ def main():
         print("ERROR: Couldn't determine the tested server's cluster node name")
         return 1
     hawk_test_driver.NODE_NAME = node_name.strip()
+    if args.slave:
+        target = HawkTestSSH(args.slave, args.secret)
+        try:
+            args.fencing_node = (target.get_cluster_conf_ssh_output('crm_node --name') or '').strip()
+        finally:
+            target.ssh.close()
+        if not args.fencing_node or args.fencing_node == hawk_test_driver.NODE_NAME:
+            print("ERROR: The fencing target must be a different cluster node from the tested server")
+            return 1
 
     # Get VERSION_ID from /etc/os-release
     _, out, err = ssh.ssh.exec_command('cat /etc/os-release')

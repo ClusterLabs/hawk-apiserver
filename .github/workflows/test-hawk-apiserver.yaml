@@ -118,3 +118,61 @@ jobs:
         if: always()
         run: |
           docker rm -f node1 || true
+
+  test_mcp:
+    name: Test MCP on ${{ matrix.os.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - name: Tumbleweed
+            distro: tumbleweed
+          - name: Leap 16.0
+            distro: leap160
+          - name: Leap 16.1
+            distro: leap161
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@v4
+
+      - name: Build hawk-node ${{ matrix.os.name }} image
+        run: |
+          docker build -t hawk-node -f .github/docker/hawk-node.${{ matrix.os.distro }}/Dockerfile .github/docker/hawk-node.${{ matrix.os.distro }}/
+
+      - name: Start cluster node
+        run: |
+          docker run -d --privileged -h node1 --name node1 --add-host node1:${IP_NODE1} hawk-node
+
+      - name: Copy and compile hawk-apiserver
+        run: |
+          docker cp "$GITHUB_WORKSPACE" node1:/
+          docker exec node1 git config --global --add safe.directory /hawk-apiserver
+          docker exec node1 make -C /hawk-apiserver
+
+      - name: Install hawk-apiserver
+        run: |
+          docker exec node1 make -C /hawk-apiserver install
+          docker exec node1 install -d -o hacluster -g haclient -m 0750 /var/lib/hawk /var/lib/hawk/tmp
+          docker exec node1 systemctl daemon-reload
+
+      - name: Initialize cluster and start hawk-apiserver
+        run: |
+          docker exec node1 crm cluster init -n cluster2 -y
+          docker exec node1 systemctl enable --now hawk-apiserver.service
+          docker exec node1 systemctl status --no-pager hawk-apiserver.service
+
+      - name: Install MCP test dependencies
+        run: |
+          docker exec node1 zypper -n install --no-recommends python3-pip python3-virtualenv curl
+          docker exec node1 python3 -m virtualenv /hawk-apiserver/.venv
+          docker exec node1 /hawk-apiserver/.venv/bin/python -m pip install -r /hawk-apiserver/tools/requirements-mcp.txt
+
+      - name: Run MCP functional tests
+        run: |
+          docker exec -e HAWK_URL=https://localhost:7630 node1 /hawk-apiserver/.venv/bin/python /hawk-apiserver/test/full-mcp-test.py -s linux
+
+      - name: Cleanup
+        if: always()
+        run: |
+          docker rm -f node1 || true

@@ -1957,11 +1957,11 @@ class HawkTestDriver:
         return self.test_status
 
     def monitoring_status_node_recent_events(self, primitive):
-        """Check all four resource operations in the node Recent events dialog."""
+        """Check completed local resource operations, allowing probes on non-hosting nodes."""
         print(f"TEST: monitoring_status_node_recent_events: Check recent events for {primitive}")
         self.check_and_click_by_xpath("Click on Nodes", [Xpath.HREF_NODES])
         self.check_and_click_by_xpath("Cannot open node Recent events", [
-            '//*[@id="nodes"]//a[contains(@class, "events") and @title="Recent events"]'
+            f'//*[@id="nodes"]//tr[td[normalize-space(.)="{NODE_NAME}"]]//a[contains(@class, "events") and @title="Recent events"]'
         ])
         if not self.test_status:
             return False
@@ -1977,34 +1977,37 @@ class HawkTestDriver:
         event = self.find_element(By.XPATH,
             '//*[@id="modal-popup" or @id="modal"]//tr['
             f'td[2][normalize-space(.)="{primitive}"] and '
-            f'td[3][normalize-space(.)="{primitive}_start_0"] and '
-            'td[5][starts-with(normalize-space(.), "started")] and '
+            f'((td[3][normalize-space(.)="{primitive}_start_0"] and '
+            'td[5][starts-with(normalize-space(.), "started")]) or '
+            f'(td[3][normalize-space(.)="{primitive}_monitor_0"] and td[1][normalize-space(.)="7"])) and '
             'td[8]//i[contains(@class, "fa-check")]]')
         if not event:
-            print(f"ERROR: Recent events do not show [{primitive}_start_0], started and complete")
+            print(f"ERROR: Recent events do not show a completed start or not-running probe for [{primitive}]")
             return False
-        event = self.find_element(By.XPATH,
-            '//*[@id="modal-popup" or @id="modal"]//tr['
-            f'td[2][normalize-space(.)="{primitive}"] and '
-            f'td[3][normalize-space(.)="{primitive}_monitor_13000"] and '
-            'td[5][starts-with(normalize-space(.), "started")] and '
-            'td[8]//i[contains(@class, "fa-check")]]')
-        if not event:
-            print(f"ERROR: Recent events do not show [{primitive}_monitor_13000], started and complete")
-            return False
+        if event.find_elements(By.XPATH, f'./td[3][normalize-space(.)="{primitive}_start_0"]'):
+            event = self.find_element(By.XPATH,
+                '//*[@id="modal-popup" or @id="modal"]//tr['
+                f'td[2][normalize-space(.)="{primitive}"] and '
+                f'td[3][normalize-space(.)="{primitive}_monitor_13000"] and '
+                'td[5][starts-with(normalize-space(.), "started")] and '
+                'td[8]//i[contains(@class, "fa-check")]]')
+            if not event:
+                print(f"ERROR: Recent events do not show [{primitive}_monitor_13000], started and complete")
+                return False
         event = self.find_element(By.XPATH,
             '//*[@id="modal-popup" or @id="modal"]//tr['
             'td[2][normalize-space(.)="fencing-sbd"] and '
-            'td[3][normalize-space(.)="fencing-sbd_start_0"] and '
-            'td[5][starts-with(normalize-space(.), "started")] and '
+            '((td[3][normalize-space(.)="fencing-sbd_start_0"] and '
+            'td[5][starts-with(normalize-space(.), "started")]) or '
+            '(td[3][normalize-space(.)="fencing-sbd_monitor_0"] and td[1][normalize-space(.)="7"])) and '
             'td[8]//i[contains(@class, "fa-check")]]')
         if not event:
-            print("ERROR: Recent events do not show [fencing-sbd_start_0], started and complete")
+            print("ERROR: Recent events do not show a completed start or not-running probe for [fencing-sbd]")
             return False
         self.check_and_click_by_xpath("Cannot close Recent events", [Xpath.DISMISS_MODAL])
         if not self.test_status:
             return False
-        print("INFO: Recent events show all four expected operations, states and completion flags")
+        print("INFO: Recent events show the expected local operations and completion flags")
         return True
 
     def monitoring_status_node_state_clear(self):
@@ -5496,12 +5499,12 @@ class HawkTestDriver:
         print("TEST: configuration_wizards_basic_virtual_ip_cleanup: Remove virtual IP")
         return self.remove_rsc("vip")
 
-    def monitoring_batch_status_node_fence(self):
+    def monitoring_batch_status_node_fence(self, node):
         """Simulate node fencing in batch mode, review the event and discard it."""
         print("TEST: monitoring_batch_status_node_fence")
         if not self._enter_batch_mode():
             return False
-        if not self.monitoring_status_node_fence():
+        if not self.monitoring_status_node_fence(node):
             return False
         self.check_and_click_by_xpath("Cannot show the simulated fencing event", [
             '//*[@id="btn-show-batch"]'])
@@ -5509,7 +5512,7 @@ class HawkTestDriver:
             return False
         try:
             WebDriverWait(self.driver, 60 * self.timeout_scale).until(
-                lambda driver: f'node {NODE_NAME} unclean' in driver.find_element(
+                lambda driver: f'node {node} unclean' in driver.find_element(
                     By.CSS_SELECTOR, '.batch-show-dialog').text)
         except TimeoutException:
             print("ERROR: The simulated node fencing event was not shown")
@@ -5527,20 +5530,21 @@ class HawkTestDriver:
             return False
         return True
 
-    def monitoring_status_node_fence(self):
-        '''
-        Fence first node
-        Returns:
-            boolean: True for successful and False for failure
-        '''
-        print("TEST: monitoring_status_node_fence")
-        self.click_on('Nodes')
-        self.check_and_click_by_xpath("Click on Nodes", [Xpath.OPERATIONS])
-        self.click_on('Fence')
-        self.check_and_click_by_xpath("Could not fence first node",
-                                      [Xpath.COMMIT_BTN_DANGER])
-        if self.verify_success():
-            print("INFO: First node successfully fenced")
+    def monitoring_status_node_fence(self, node):
+        """Fence the explicitly selected second node from the primary web interface."""
+        print(f"TEST: monitoring_status_node_fence: Fence {node}")
+        if not node or node == NODE_NAME:
+            print("ERROR: Refusing to fence the tested server")
+            return False
+        self.driver.refresh()
+        self.check_and_click_by_xpath(f"Cannot fence node [{node}]", [
+            Xpath.HREF_NODES,
+            f'//*[@id="nodes"]//tr[td[normalize-space(.)="{node}"]]//button[contains(@class, "dropdown-toggle")]',
+            f'//*[@id="nodes"]//tr[td[normalize-space(.)="{node}"]]//a[normalize-space(.)="Fence"]',
+            Xpath.COMMIT_BTN_DANGER
+        ])
+        if self.test_status and self.verify_success():
+            print(f"INFO: Successfully fenced node [{node}]")
             return True
-        print("ERROR: Could not fence first node")
+        print(f"ERROR: Could not fence node [{node}]")
         return False
