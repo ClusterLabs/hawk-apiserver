@@ -15,7 +15,7 @@ func TestPasswordHelperUsesArgvAndStdin(t *testing.T) {
 	dir := t.TempDir()
 	script := filepath.Join(dir, "chkpwd")
 	// Check the helper contract without invoking PAM or touching system accounts.
-	require.NoError(t, os.WriteFile(script, []byte("#!/bin/sh\n[ \"$#\" = 2 ] || exit 2\n[ \"$1\" = passwd ] || exit 3\n[ \"$2\" = 'user;echo unsafe' ] || exit 4\nvalue=$(cat)\n[ \"$value\" = 'a$pass word' ] || exit 5\n"), 0700))
+	require.NoError(t, os.WriteFile(script, []byte("#!/bin/sh\n[ \"$#\" = 1 ] || exit 2\n[ \"$1\" = 'user;echo unsafe' ] || exit 4\nvalue=$(cat)\n[ \"$value\" = 'a$pass word' ] || exit 5\n"), 0700))
 	require.NoError(t, authenticatePasswordUsing(context.Background(), script, "user;echo unsafe", "a$pass word"))
 	require.Error(t, authenticatePasswordUsing(context.Background(), script, "other", "a$pass word"))
 	require.Error(t, authenticatePasswordUsing(context.Background(), filepath.Join(dir, "missing"), "alice", "test"))
