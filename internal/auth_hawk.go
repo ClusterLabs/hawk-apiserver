@@ -16,7 +16,7 @@ func AuthenticatePassword(ctx context.Context, username, password string) error 
 func authenticatePasswordUsing(ctx context.Context, helper, username, password string) error {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, helper, "passwd", username)
+	cmd := exec.CommandContext(ctx, helper, username)
 	cmd.Stdin = strings.NewReader(password)
 	return cmd.Run()
 }

@@ -1,0 +1,4 @@
+#%PAM-1.0
+# Authentication only: Hawk does not open sessions or change passwords.
+auth    include common-auth
+account include common-account

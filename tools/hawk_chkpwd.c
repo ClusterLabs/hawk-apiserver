@@ -1,339 +1,216 @@
 /*
- * hawk_chkpwd is almost identical to unix2_chkpwd, except:
- *  - argc must be 3 (i.e. must always specify PAM service
- *    and user to authenticate).
- *  - The user being authenticated must be in the "haclient"
- *    group.
- *  - There's no time penalty for failed authentication if
- *    invoked by the "hacluster" user.
+ * Privileged PAM password checker for hawk-apiserver.
+ * Derived from the Hawk helper by Tim Serong and SUSE's unix2_chkpwd.
+ * Copyright (C) 2002 SUSE LLC. See COPYING for license terms.
  *
- * Blame for the above variation rests squarely with
- * Tim Serong <tserong@suse.com>.  Original header follows.
- *
- * Set*id helper program for PAM authentication.
- *
- * It is supposed to be called from pam_unix2's
- * pam_sm_authenticate function if the function notices
- * that it's unable to get the password from the shadow file
- * because it doesn't have sufficient permissions.
- *
- * Copyright (C) 2002 SUSE LLC
- *
- * Written by okir@suse.de, loosely based on unix_chkpwd
- * by Andrew Morgan.
+ * Install root:haclient, mode 4750. The web server remains unprivileged.
+ * Contract: one username argument, password bytes on stdin terminated by EOF,
+ * exit 0 only when authentication AND account validation succeed. Never print
+ * credentials or accept a caller-selected PAM policy.
  */
-
+#define _GNU_SOURCE
 #include <security/pam_appl.h>
-#include <security/_pam_macros.h>
-
-#include <sys/types.h>
-#include <stdarg.h>
-#include <stdio.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <grp.h>
+#include <pwd.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
 #include <syslog.h>
 #include <unistd.h>
-#include <pwd.h>
-#include <grp.h>
-#include <signal.h>
-#include <fcntl.h>
-#include <ctype.h>
-#include "common.h"
 
-enum {
-	UNIX_PASSED = 0,
-	UNIX_FAILED = 1
+#define HAWK_PAM_SERVICE "hawk-apiserver"
+#define PASSWORD_MAX 4096
+#define USERNAME_MAX 1024
+
+struct credentials {
+	char password[PASSWORD_MAX + 1];
 };
 
-static char *	program_name;
-static char	pass[64];
-static int	npass = -1;
-
-/*
- * Log error messages
+/* Reject control bytes before NSS, PAM or logging sees the username. Do not
+ * impose a local Unix-only character whitelist on directory-service accounts.
+ * This limit is a protocol bound, not a truncated account lookup.
  */
-static void
-_log_err(int err, const char *format,...)
+static int valid_username(const char *user)
 {
-	va_list args;
-
-	va_start(args, format);
-	openlog(program_name, LOG_CONS | LOG_PID, LOG_AUTH);
-	vsyslog(err, format, args);
-	va_end(args);
-	closelog();
-}
-
-static void
-su_sighandler(int sig)
-{
-	if (sig > 0) {
-		/*
-		 * Don't call non-reentrant functions in signal handler
-		 * per bnc#665045 - dmesg will catch SEGV etc. anyway
-		 */
-		/* _log_err(LOG_NOTICE, "caught signal %d.", sig); */
-		exit(sig);
+	size_t length = strnlen(user, USERNAME_MAX + 1);
+	if (length == 0 || length > USERNAME_MAX)
+		return 0;
+	for (size_t i = 0; i < length; ++i) {
+		unsigned char c = (unsigned char)user[i];
+		if (c < 0x20 || c == 0x7f)
+			return 0;
 	}
+	return 1;
 }
 
-/*
- * Setup signal handlers
+/* NSS supplies both local and directory-backed supplementary groups. Copy the
+ * primary gid before another NSS lookup can invalidate getpwnam's storage.
  */
-static void
-setup_signals(void)
+static int in_haclient(const char *user)
 {
-	struct sigaction action;
-
-	memset((void *) &action, 0, sizeof(action));
-	action.sa_handler = su_sighandler;
-	action.sa_flags = SA_RESETHAND;
-	sigaction(SIGILL, &action, NULL);
-	sigaction(SIGTRAP, &action, NULL);
-	sigaction(SIGBUS, &action, NULL);
-	sigaction(SIGSEGV, &action, NULL);
-	action.sa_handler = SIG_IGN;
-	action.sa_flags = 0;
-	sigaction(SIGTERM, &action, NULL);
-	sigaction(SIGHUP, &action, NULL);
-	sigaction(SIGINT, &action, NULL);
-	sigaction(SIGQUIT, &action, NULL);
-	sigaction(SIGALRM, &action, NULL);
+	struct passwd *pw = getpwnam(user);
+	if (!pw)
+		return 0;
+	gid_t primary = pw->pw_gid;
+	struct group *group = getgrnam("haclient");
+	if (!group)
+		return 0;
+	gid_t required = group->gr_gid;
+	int count = 0, allowed = 0;
+	getgrouplist(user, primary, NULL, &count);
+	if (count <= 0 || count > 65536)
+		return 0;
+	gid_t *groups = calloc((size_t)count, sizeof(*groups));
+	if (!groups)
+		return 0;
+	if (getgrouplist(user, primary, groups, &count) >= 0) {
+		for (int i = 0; i < count; ++i)
+			if (groups[i] == required)
+				allowed = 1;
+	}
+	free(groups);
+	return allowed;
 }
 
-static int
-_converse(int num_msg, const struct pam_message **msg,
-		struct pam_response **resp, void *appdata_ptr)
+/* EOF is the only delimiter: a newline can be part of a password. Read one
+ * extra byte to detect overflow; reject embedded NUL rather than authenticating
+ * a silently truncated password. Short reads and interrupted reads are normal.
+ */
+static int read_password(struct credentials *credentials)
 {
-	struct	pam_response *reply;
-	int	num;
+	size_t used = 0;
+	for (;;) {
+		ssize_t n = read(STDIN_FILENO, credentials->password + used,
+				sizeof(credentials->password) - used);
+		if (n < 0) {
+			if (errno == EINTR)
+				continue;
+			return 0;
+		}
+		if (n == 0)
+			break;
+		if (memchr(credentials->password + used, '\0', (size_t)n))
+			return 0;
+		used += (size_t)n;
+		if (used > PASSWORD_MAX)
+			return 0;
+	}
+	credentials->password[used] = '\0';
+	return used != 0;
+}
 
-	if (!(reply = malloc(sizeof(*reply) * num_msg)))
+/* PAM owns successful responses. On failure, this callback owns and clears
+ * every partially allocated response. Interactive/MFA prompts are unsupported:
+ * this interface carries exactly one password, never a username response.
+ */
+static int converse(int count, const struct pam_message **messages,
+		struct pam_response **responses, void *data)
+{
+	const struct credentials *credentials = data;
+	if (count <= 0 || count > PAM_MAX_NUM_MSG || !messages || !responses)
 		return PAM_CONV_ERR;
-
-	for (num = 0; num < num_msg; num++) {
-		reply[num].resp_retcode = PAM_SUCCESS;
-		reply[num].resp = NULL;
-		switch (msg[num]->msg_style) {
-		case PAM_PROMPT_ECHO_ON:
-			return PAM_CONV_ERR;
+	*responses = NULL;
+	struct pam_response *reply = calloc((size_t)count, sizeof(*reply));
+	if (!reply)
+		return PAM_BUF_ERR;
+	int status = PAM_CONV_ERR;
+	for (int i = 0; i < count; ++i) {
+		if (!messages[i])
+			goto fail;
+		switch (messages[i]->msg_style) {
 		case PAM_PROMPT_ECHO_OFF:
-			/* read the password from stdin */
-			if (npass < 0) {
-				npass = read(STDIN_FILENO, pass, sizeof(pass)-1);
-				if (npass < 0) {
-					_log_err(LOG_DEBUG, "error reading password");
-					return UNIX_FAILED;
-				}
-				pass[npass] = '\0';
+			reply[i].resp = strdup(credentials->password);
+			if (!reply[i].resp) {
+				status = PAM_BUF_ERR;
+				goto fail;
 			}
-			reply[num].resp = strdup(pass);
 			break;
 		case PAM_TEXT_INFO:
 		case PAM_ERROR_MSG:
-			/* ignored */
 			break;
 		default:
-			/* Must be an error of some sort... */
-			return PAM_CONV_ERR;
+			goto fail;
 		}
 	}
-
-	*resp = reply;
+	*responses = reply;
 	return PAM_SUCCESS;
-}
-
-static int
-_authenticate(const char *service, const char *user)
-{
-	struct pam_conv conv = { _converse, NULL };
-	pam_handle_t	*pamh;
-	int		err;
-
-	err = pam_start(service, user, &conv, &pamh);
-	if (err != PAM_SUCCESS) {
-		_log_err(LOG_ERR, "pam_start(%s, %s) failed (errno %d)",
-				service, user, err);
-		return UNIX_FAILED;
+fail:
+	for (int i = 0; i < count; ++i) {
+		if (reply[i].resp) {
+			explicit_bzero(reply[i].resp, strlen(reply[i].resp));
+			free(reply[i].resp);
+		}
 	}
-
-	err = pam_authenticate(pamh, 0);
-	if (err != PAM_SUCCESS)
-		_log_err(LOG_ERR, "pam_authenticate(%s, %s): %s",
-				service, user,
-				pam_strerror(pamh, err));
-
-	if (err == PAM_SUCCESS)
-	{
-		int err2 = pam_setcred(pamh, PAM_REFRESH_CRED);
-		if (err2 != PAM_SUCCESS)
-			_log_err(LOG_ERR, "pam_setcred(%s, %s): %s",
-					 service, user,
-					 pam_strerror(pamh, err2));
-		/*
-		 * ignore errors on refresh credentials.
-		 * If this did not work we use the old once.
-		 */
-	}
-
-	pam_end(pamh, err);
-
-	if (err != PAM_SUCCESS)
-		return UNIX_FAILED;
-	return UNIX_PASSED;
+	free(reply);
+	return status;
 }
 
-static char *
-getuidname(uid_t uid)
+int main(int argc, char **argv)
 {
-	struct passwd *pw;
-	static char username[32];
+	struct credentials credentials = {0};
+	pam_handle_t *pam = NULL;
+	int result = EXIT_FAILURE;
+	struct rlimit no_core = {0, 0};
 
-	pw = getpwuid(uid);
-	if (pw == NULL)
-		return NULL;
-
-	strncpy(username, pw->pw_name, sizeof(username));
-	username[sizeof(username) - 1] = '\0';
-
-	endpwent();
-	return username;
-}
-
-static int
-in_haclient_grp(const char *user)
-{
-	int i = 0;
-	char *grp_user = NULL;
-	struct passwd *pwd = NULL;
-	struct group *grp = NULL;
-
-	pwd = getpwnam(user);
-	if (pwd == NULL)
-		return 0;
-
-	grp = getgrgid(pwd->pw_gid);
-	if (grp != NULL && strcmp(grp->gr_name, HACLIENT) == 0)
-		return 1;
-
-	grp = getgrnam(HACLIENT);
-	if (grp == NULL)
-		return 0;
-
-	grp_user = grp->gr_mem[i];
-	while (grp_user != NULL) {
-		if (strcmp(user, grp_user) == 0)
-			return 1;
-		i++;
-		grp_user = grp->gr_mem[i];
-	}
-	return 0;
-}
-
-static int
-pam_service_exists_in(const char *path, const char* name)
-{
-	char    full_path[128];
-	snprintf(full_path, sizeof(full_path), "%s%s", path, name);
-	return access(full_path, R_OK) == 0;
-}
-
-static int
-sane_pam_service(const char *name)
-{
-	const char *sp;
-
-	if (strlen(name) > 32)
-		return 0;
-	for (sp = name; *sp; sp++) {
-		if (!isalnum(*sp) && *sp != '_' && *sp != '-')
-			return 0;
-	}
-
-	return pam_service_exists_in("/etc/pam.d/", name)
-		|| pam_service_exists_in("/usr/bin/", name)
-		|| pam_service_exists_in("/usr/sbin/", name);
-}
-
-int
-main(int argc, char *argv[])
-{
-	const char *program_name;
-	char	*service, *user;
-	int	fd;
-	uid_t	uid;
-
-	uid = getuid();
-
-	/*
-	 * Make sure standard file descriptors are connected.
+	/* Do not inherit filesystem context, secrets in environment variables, or
+	 * extra descriptors from a caller of this setuid program. Keep stdin for
+	 * the password pipe, and ensure the standard descriptors are valid.
 	 */
-	while ((fd = open("/dev/null", O_RDWR)) <= 2)
+	umask(077);
+	if (setrlimit(RLIMIT_CORE, &no_core) != 0 || chdir("/") != 0 ||
+	    clearenv() != 0 || setenv("PATH", "/usr/sbin:/usr/bin:/sbin:/bin", 1) != 0)
+		return EXIT_FAILURE;
+	int fd;
+	while ((fd = open("/dev/null", O_RDWR)) >= 0 && fd <= STDERR_FILENO)
 		;
+	if (fd < 0)
+		return EXIT_FAILURE;
 	close(fd);
+	if (close_range(3, ~0U, 0) != 0)
+		return EXIT_FAILURE;
 
-	/*
-	 * Get the program name
+	/* Bound the entire invocation, including a caller that never closes stdin.
+	 * Use default signal behavior, not unsafe user-space crash handlers.
 	 */
-	if (argc == 0)
-		program_name = "hawk-apiserver_chkpwd";
-	else if ((program_name = strrchr(argv[0], '/')) != NULL)
-		program_name++;
+	sigset_t mask;
+	sigemptyset(&mask);
+	if (sigprocmask(SIG_SETMASK, &mask, NULL) != 0 ||
+	    signal(SIGALRM, SIG_DFL) == SIG_ERR)
+		return EXIT_FAILURE;
+	alarm(30);
+	openlog("hawk-apiserver_chkpwd", LOG_PID, LOG_AUTHPRIV);
+	if (argc != 2 || !valid_username(argv[1])) {
+		syslog(LOG_NOTICE, "Invalid authentication request");
+		goto out;
+	}
+	if (isatty(STDIN_FILENO) || !in_haclient(argv[1]) || !read_password(&credentials)) {
+		syslog(LOG_NOTICE, "Authentication input or group check failed");
+		goto out;
+	}
+	struct pam_conv conversation = {converse, &credentials};
+	int status = pam_start(HAWK_PAM_SERVICE, argv[1], &conversation, &pam);
+	if (status == PAM_SUCCESS)
+		status = pam_authenticate(pam, PAM_DISALLOW_NULL_AUTHTOK);
+	/* Web login cannot renew an expired password. Fail closed for all account
+	 * errors, including PAM_NEW_AUTHTOK_REQD and PAM_ACCT_EXPIRED.
+	 */
+	if (status == PAM_SUCCESS)
+		status = pam_acct_mgmt(pam, PAM_DISALLOW_NULL_AUTHTOK);
+	if (pam) {
+		int end_status = pam_end(pam, status);
+		if (end_status != PAM_SUCCESS)
+			status = end_status;
+	}
+	if (status == PAM_SUCCESS)
+		result = EXIT_SUCCESS;
 	else
-		program_name = argv[0];
-
-	/*
-	 * Catch or ignore as many signal as possible.
-	 */
-	setup_signals();
-
-	/*
-	 * Check argument list
-	 */
-	if (argc != 3) {
-		_log_err(LOG_NOTICE, "Bad number of arguments (%d)", argc);
-		return UNIX_FAILED;
-	}
-
-	/*
-	 * Get the service name and do some sanity checks on it
-	 */
-	service = argv[1];
-	if (!sane_pam_service(service)) {
-		_log_err(LOG_ERR, "Illegal service name '%s'", service);
-		return UNIX_FAILED;
-	}
-
-	/*
-	 * Discourage users messing around (fat chance)
-	 */
-	if (isatty(STDIN_FILENO) && uid != 0) {
-		_log_err(LOG_NOTICE,
-			"Inappropriate use of Unix helper binary [UID=%d]",
-			 uid);
-		fprintf(stderr,
-			"This binary is not designed for running in this way\n"
-			"-- the system administrator has been informed\n");
-		sleep(10);	/* this should discourage/annoy the user */
-		return UNIX_FAILED;
-	}
-
-	/*
-	 * determine the caller's user name
-	 */
-	user = getuidname(uid);
-	if (strcmp(user, argv[2])) {
-		/* Discourage use of this program as a
-		 * password cracker */
-		if (uid != 0 && strcmp(user, HACLUSTER))
-			sleep(5);
-		user = argv[2];
-	}
-	if (!in_haclient_grp(user)) {
-		_log_err(LOG_NOTICE,
-			"Failed to authenticate user '%s' (not in group '%s')",
-			user, HACLIENT);
-		return UNIX_FAILED;
-	}
-	return _authenticate(service, user);
+		syslog(LOG_NOTICE, "PAM authentication or account validation failed (%d)", status);
+out:
+	explicit_bzero(&credentials, sizeof(credentials));
+	closelog();
+	return result;
 }
