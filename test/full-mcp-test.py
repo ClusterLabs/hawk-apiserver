@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Smoke-test primitive creation and deletion through Hawk MCP."""
+"""Smoke-test resource operations and the Virtual IP wizard through Hawk MCP."""
 
 import argparse
+import ipaddress
 import json
 import os
 import subprocess
@@ -203,6 +204,22 @@ def test_check_remaining_location_deleted(invoke: ToolCaller, location_id: str) 
     print_pass(f"get_configure_location: Verified the remaining location {location_id} was removed with the primitive.")
 
 
+def test_create_wizard_virtual_ip(invoke: ToolCaller, virtual_ip: str) -> None:
+    """Create and verify the wizard resource; intentionally leave it configured."""
+    address = ipaddress.ip_interface(virtual_ip)
+    params = {"id": "mcp-vip", "ip": str(address.ip),
+              "cidr_netmask": str(address.network.prefixlen)}
+    call_tool(invoke, "create_wizard_virtual_ip", params)
+    wait_for_resource(params["id"], present=True)
+    primitive = tool_response(invoke, "get_configure_primitive", {"id": params["id"]})
+    if primitive.get("agent") != "ocf:heartbeat:IPaddr2":
+        raise RuntimeError("Virtual IP wizard did not create an IPaddr2 resource")
+    actual = primitive.get("params", {})
+    if actual.get("ip") != params["ip"] or actual.get("cidr_netmask") != params["cidr_netmask"]:
+        raise RuntimeError("Virtual IP wizard did not save the requested address and netmask")
+    print_pass(f"create_wizard_virtual_ip: Created {params['id']} with {virtual_ip} and verified its configuration.")
+
+
 def hawk_environment(password: str) -> dict[str, str]:
     env = {
         **os.environ,
@@ -238,7 +255,7 @@ async def open_mcp_session(server: StdioServerParameters):
             raise
 
 
-def run_tests(password: str) -> None:
+def run_tests(password: str, virtual_ip: str | None = None) -> None:
     resource_id = os.environ.get("MCP_TEST_RESOURCE_ID", "dummy1")
     env = hawk_environment(password)
     node = online_node()
@@ -250,6 +267,8 @@ def run_tests(password: str) -> None:
         with portal.wrap_async_context_manager(open_mcp_session(server)) as client:
             invoke = partial(portal.call, client.call_tool)
             run_resource_tests(invoke, resource_id, first, second)
+            if virtual_ip:
+                test_create_wizard_virtual_ip(invoke, virtual_ip)
 
 
 def run_resource_tests(invoke: ToolCaller, resource_id: str, first: dict[str, str], second: dict[str, str]) -> None:
@@ -270,8 +289,10 @@ def run_resource_tests(invoke: ToolCaller, resource_id: str, first: dict[str, st
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("-s", metavar="PASSWORD", required=True, help="Hawk password for hacluster")
+    parser.add_argument("-I", "--virtual-ip", type=ipaddress.ip_interface,
+                        help="Unused service IP with CIDR for the wizard test; leaves mcp-vip configured")
     arguments = parser.parse_args()
-    run_tests(arguments.s)
+    run_tests(arguments.s, str(arguments.virtual_ip) if arguments.virtual_ip else None)
 
 
 if __name__ == "__main__":
