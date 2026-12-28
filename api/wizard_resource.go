@@ -160,14 +160,7 @@ func submitResourceWizard(w http.ResponseWriter, r *http.Request, run resourceWi
 		http.Error(w, err.Error(), 400)
 		return
 	}
-	result := resourceWizardResult(r.Context(), "verify", params, run)
-	if len(result.Errors) == 0 {
-		expected := len(result.Actions)
-		result = resourceWizardResult(r.Context(), "run", params, run)
-		if len(result.Errors) == 0 && len(result.Actions) != expected {
-			result.Errors = append(result.Errors, fmt.Sprintf("%s wizard returned %d of %d expected action results", config.Title, len(result.Actions), expected))
-		}
-	}
+	result := applyResourceWizard(r.Context(), params, run, config)
 	w.Header().Set("Content-Type", "application/json")
 	if len(result.Errors) > 0 {
 		w.WriteHeader(422)
@@ -175,4 +168,18 @@ func submitResourceWizard(w http.ResponseWriter, r *http.Request, run resourceWi
 		return
 	}
 	_ = json.NewEncoder(w).Encode(result)
+}
+
+// applyResourceWizard is shared by the browser and MCP transports. Verification
+// must succeed before applying; missing action results are treated as failures.
+func applyResourceWizard(ctx context.Context, params wizardParams, run resourceWizardCommand, config resourceWizardConfig) healthResult {
+	result := resourceWizardResult(ctx, "verify", params, run)
+	if len(result.Errors) == 0 {
+		expected := len(result.Actions)
+		result = resourceWizardResult(ctx, "run", params, run)
+		if len(result.Errors) == 0 && len(result.Actions) != expected {
+			result.Errors = append(result.Errors, fmt.Sprintf("%s wizard returned %d of %d expected action results", config.Title, len(result.Actions), expected))
+		}
+	}
+	return result
 }
