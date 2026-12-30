@@ -4,6 +4,7 @@ PREFIX ?= /usr
 SBINDIR ?= $(PREFIX)/sbin
 BINDIR ?= $(PREFIX)/bin
 LIBDIR ?= $(PREFIX)/lib
+LIBEXECDIR ?= $(PREFIX)/libexec
 SHAREDIR ?= $(PREFIX)/share
 TEMPLATEDIR ?= $(SHAREDIR)/hawk/templates
 STATICDIR ?= $(SHAREDIR)/hawk/static
@@ -37,7 +38,7 @@ test-tools:
 install: tools
 	install -D -m 0644 tools/hawk-apiserver.pam "$(DESTDIR)$(PAMDIR)/hawk-apiserver"
 	install -D -m 0755 hawk-apiserver "$(DESTDIR)$(SBINDIR)/hawk-apiserver"
-	install -D -o root -g haclient -m 4750 tools/hawk-apiserver_chkpwd "$(DESTDIR)$(SBINDIR)/hawk-apiserver_chkpwd"
+	install -D -o root -g haclient -m 4750 tools/hawk-apiserver_chkpwd "$(DESTDIR)$(LIBEXECDIR)/hawk-apiserver_chkpwd"
 	install -D -m 0755 tools/generate-ssl-certificate "$(DESTDIR)$(HAWKBINDIR)/generate-ssl-certificate"
 	install -D -m 0644 tools/hawk-apiserver.service "$(DESTDIR)$(SYSTEMDUNITDIR)/hawk-apiserver.service"
 	install -d "$(DESTDIR)$(TEMPLATEDIR)"
