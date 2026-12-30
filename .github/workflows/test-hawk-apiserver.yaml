@@ -170,7 +170,7 @@ jobs:
 
       - name: Run MCP functional tests
         run: |
-          docker exec -e HAWK_URL=https://localhost:7630 node1 /hawk-apiserver/.venv/bin/python /hawk-apiserver/test/full-mcp-test.py -s linux
+          docker exec -e HAWK_URL=https://localhost:7630 node1 /hawk-apiserver/.venv/bin/python /hawk-apiserver/test/full-mcp-test.py -s linux -I ${VIRTUAL_IP}
 
       - name: Cleanup
         if: always()

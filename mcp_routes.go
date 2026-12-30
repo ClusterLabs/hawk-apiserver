@@ -14,6 +14,7 @@ import (
 )
 
 func registerMCPRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/mcp/v1/wizards/virtual-ip", methodOnly(http.MethodPost, authMiddleware(api.MCPVirtualIPWizardHandler)))
 	mux.HandleFunc("/api/mcp/v1/resources/start", methodOnly(http.MethodPost, authMiddleware(api.ResourceStartHandler)))
 	mux.HandleFunc("/api/mcp/v1/resources/stop", methodOnly(http.MethodPost, authMiddleware(api.ResourceStopHandler)))
 	mux.HandleFunc("/api/mcp/v1/resources/maintenance-on", methodOnly(http.MethodPost, authMiddleware(api.ResourceMaintenanceOnHandler)))
