@@ -319,6 +319,23 @@ def create_configure_db2(id: str, ip: str, device: str, instance: str = "", virt
 
 
 @mcp.tool()
+def create_configure_oracle(id: str, sid: str = "", listener: str = "", home: str = "", user: str = "") -> dict:
+    """Create an Oracle Database resource and its listener lsn-<id>.
+
+    Equivalent to the Hawk UI wizard at Configuration -> Wizards -> Database ->
+    Oracle Database, or the direct link /cib/live/wizards/oracle.
+
+    Verifies before applying and creates ordering and colocation constraints for
+    the database and listener. Pacemaker may start the resources immediately.
+    Omitted settings use the installed crmsh defaults, including OracleDB,
+    LISTENER, /srv/oracledb and oracle. This configures cluster resources;
+    it does not install Oracle or create the database itself.
+    """
+    return call('oracle', {"id": id, "sid": sid, "listener": listener,
+                           "home": home, "user": user}, group="configure")
+
+
+@mcp.tool()
 def do_verify_health_and_configuration() -> dict:
     """Collect information and check cluster health without changing configuration.
 
