@@ -88,21 +88,7 @@ func mailtoResult(ctx context.Context, operation string, params mailtoParams, ru
 }
 
 func validateMailtoParams(params mailtoParams) error {
-	for name := range params {
-		if name != "id" && name != "email" && name != "subject" {
-			return fmt.Errorf("Invalid mail wizard parameter")
-		}
-	}
-	if strings.TrimSpace(params["id"]) == "" {
-		return fmt.Errorf("id is required")
-	}
-	if strings.Contains(params["id"], " ") {
-		return fmt.Errorf("Must be a valid resource ID")
-	}
-	if strings.TrimSpace(params["email"]) == "" {
-		return fmt.Errorf("email is required")
-	}
-	return nil
+	return crmsh.ValidateEmailParams(params)
 }
 
 // Retain form values for Back, as Ruby's one-hour wizard cache does. The cookie
@@ -216,13 +202,10 @@ func submitMailtoWizard(w http.ResponseWriter, r *http.Request, run mailtoComman
 		http.Error(w, err.Error(), 400)
 		return
 	}
-	result := mailtoResult(r.Context(), "verify", params, run)
-	if len(result.Errors) == 0 {
-		expected := len(result.Actions)
-		result = mailtoResult(r.Context(), "run", params, run)
-		if len(result.Errors) == 0 && len(result.Actions) != expected {
-			result.Errors = append(result.Errors, fmt.Sprintf("Mail wizard returned %d of %d expected action results", len(result.Actions), expected))
-		}
+	result, err := crmsh.ConfigureEmail(r.Context(), crmsh.ScriptCommand(run), crmsh.Email{ID: params["id"], Email: params["email"], Subject: params["subject"]})
+	if err != nil {
+		http.Error(w, err.Error(), 400)
+		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	if len(result.Errors) > 0 {

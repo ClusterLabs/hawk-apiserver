@@ -270,5 +270,15 @@ def create_configure_virtual_ip(id: str, ip: str, cidr_netmask: str | None = Non
     return call('virtual-ip', {"id": id, "ip": ip, "cidr_netmask": cidr_netmask, "broadcast": broadcast, "nic": nic}, group="configure")
 
 
+@mcp.tool()
+def create_configure_email(id: str, email: str, subject: str = "") -> dict:
+    """Create a live MailTo notification primitive and clone c-<id>.
+
+    Pacemaker may start the resource immediately. Returns primitive_id and
+    clone_id so callers can inspect or remove both configured objects.
+    """
+    return call('email', {"id": id, "email": email, "subject": subject}, group="configure")
+
+
 if __name__ == "__main__":
     mcp.run(transport="stdio")
