@@ -260,14 +260,14 @@ def delete_configure_alert(id: str) -> dict:
 
 
 @mcp.tool()
-def create_wizard_virtual_ip(id: str, ip: str, cidr_netmask: str | None = None, broadcast: str | None = None, nic: str | None = None) -> dict:
-    """Verify and apply the Virtual IP wizard to the live cluster.
+def create_configure_virtual_ip(id: str, ip: str, cidr_netmask: str | None = None, broadcast: str | None = None, nic: str | None = None) -> dict:
+    """Create a Virtual IP resource in the live cluster.
 
     Creates an IPaddr2 resource that Pacemaker may start immediately. Use an
     available cluster service IP, not a node's management address. Optional
     values use the same crmsh defaults as the web wizard.
     """
-    return call('virtual-ip', {"id": id, "ip": ip, "cidr_netmask": cidr_netmask, "broadcast": broadcast, "nic": nic}, group="wizards")
+    return call('virtual-ip', {"id": id, "ip": ip, "cidr_netmask": cidr_netmask, "broadcast": broadcast, "nic": nic}, group="configure")
 
 
 if __name__ == "__main__":

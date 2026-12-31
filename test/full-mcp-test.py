@@ -204,12 +204,12 @@ def test_check_remaining_location_deleted(invoke: ToolCaller, location_id: str) 
     print_pass(f"get_configure_location: Verified the remaining location {location_id} was removed with the primitive.")
 
 
-def test_create_wizard_virtual_ip(invoke: ToolCaller, virtual_ip: str) -> None:
+def test_create_configure_virtual_ip(invoke: ToolCaller, virtual_ip: str) -> None:
     """Create and verify the Virtual IP wizard resource."""
     address = ipaddress.ip_interface(virtual_ip)
     params = {"id": "mcp-vip", "ip": str(address.ip),
               "cidr_netmask": str(address.network.prefixlen)}
-    call_tool(invoke, "create_wizard_virtual_ip", params)
+    call_tool(invoke, "create_configure_virtual_ip", params)
     wait_for_resource(params["id"], present=True)
     primitive = tool_response(invoke, "get_configure_primitive", {"id": params["id"]})
     if primitive.get("agent") != "ocf:heartbeat:IPaddr2":
@@ -217,7 +217,7 @@ def test_create_wizard_virtual_ip(invoke: ToolCaller, virtual_ip: str) -> None:
     actual = primitive.get("params", {})
     if actual.get("ip") != params["ip"] or actual.get("cidr_netmask") != params["cidr_netmask"]:
         raise RuntimeError("Virtual IP wizard did not save the requested address and netmask")
-    print_pass(f"create_wizard_virtual_ip: Created {params['id']} with {virtual_ip} and verified its configuration.")
+    print_pass(f"create_configure_virtual_ip: Created {params['id']} with {virtual_ip} and verified its configuration.")
 
 
 def test_cleanup_wizard_virtual_ip(invoke: ToolCaller) -> None:
@@ -281,7 +281,7 @@ def run_tests(password: str, virtual_ip: str | None = None) -> None:
             invoke = partial(portal.call, client.call_tool)
             run_resource_tests(invoke, resource_id, first, second)
             if virtual_ip:
-                test_create_wizard_virtual_ip(invoke, virtual_ip)
+                test_create_configure_virtual_ip(invoke, virtual_ip)
                 test_cleanup_wizard_virtual_ip(invoke)
 
 

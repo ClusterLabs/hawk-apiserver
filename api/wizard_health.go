@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -15,21 +14,8 @@ import (
 	"github.com/ClusterLabs/hawk-apiserver/internal/crmsh"
 )
 
-type healthAction struct {
-	Number    int             `json:"-"`
-	RC        json.RawMessage `json:"rc,omitempty"`
-	Name      string          `json:"name"`
-	Shortdesc string          `json:"shortdesc"`
-	Longdesc  string          `json:"longdesc"`
-	Text      string          `json:"text"`
-	Output    string          `json:"output,omitempty"`
-	Error     string          `json:"error,omitempty"`
-}
-type healthResult struct {
-	Actions []healthAction `json:"actions"`
-	Output  string         `json:"output"`
-	Errors  []string       `json:"errors"`
-}
+type healthAction = crmsh.ScriptAction
+type healthResult = crmsh.ScriptResult
 
 type healthCommand func(context.Context, string) ([]byte, error)
 
@@ -79,63 +65,7 @@ func healthCommandResult(ctx context.Context, operation string, run healthComman
 
 // Both wizard interfaces use crmsh's newline-delimited JSON action results.
 func wizardCommandResult(ctx context.Context, operation string, run healthCommand) healthResult {
-	out, err := run(ctx, operation)
-	result := healthResult{Actions: []healthAction{}, Errors: []string{}}
-	if err != nil {
-		result.Errors = append(result.Errors, strings.TrimSpace(stripANSI(err.Error())))
-	}
-	scanner := bufio.NewScanner(bytes.NewReader(out))
-	scanner.Buffer(make([]byte, 4096), 8<<20)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" || strings.HasPrefix(line, "Password:") {
-			continue
-		}
-		var action healthAction
-		if err := json.Unmarshal([]byte(line), &action); err != nil {
-			result.Errors = append(result.Errors, line)
-			continue
-		}
-		if operation == "run" && len(action.RC) > 0 {
-			// crmsh's JsonPrinter emits boolean success, while some versions use
-			// process exit codes. Do not mistake a failed action for report output.
-			var success bool
-			var code int
-			failed := false
-			if json.Unmarshal(action.RC, &success) == nil {
-				failed = !success
-			} else if json.Unmarshal(action.RC, &code) == nil {
-				failed = code != 0
-			} else {
-				result.Errors = append(result.Errors, "Invalid health action result")
-				continue
-			}
-			if failed && action.Error == "" {
-				action.Error = action.Shortdesc + ": wizard action failed"
-				if action.Output != "" {
-					action.Error += "\n" + action.Output
-				}
-			}
-		}
-		if action.Error != "" {
-			result.Errors = append(result.Errors, action.Error)
-			continue
-		}
-		action.Text = strings.ReplaceAll(action.Text, "\t", "    ")
-		action.Number = len(result.Actions) + 1
-		result.Actions = append(result.Actions, action)
-		// Ruby presents the last output in the report dialog.
-		if operation == "run" {
-			result.Output = action.Output
-		}
-	}
-	if err := scanner.Err(); err != nil {
-		result.Errors = append(result.Errors, err.Error())
-	}
-	if operation == "run" && len(result.Actions) == 0 && len(result.Errors) == 0 {
-		result.Errors = append(result.Errors, "Wizard returned no execution results")
-	}
-	return result
+	return crmsh.ScriptCommandResult(ctx, operation, run)
 }
 
 func HealthWizardHandler(w http.ResponseWriter, r *http.Request) {

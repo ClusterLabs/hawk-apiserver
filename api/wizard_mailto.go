@@ -13,70 +13,12 @@ import (
 	"github.com/ClusterLabs/hawk-apiserver/internal/crmsh"
 )
 
-type wizardParams map[string]string
+type wizardParams = crmsh.ScriptParams
 type mailtoParams = wizardParams
-
-type wizardParameter struct {
-	Advanced  bool   `json:"advanced"`
-	Label     string `json:"-"`
-	Name      string `json:"name"`
-	Shortdesc string `json:"shortdesc"`
-	Longdesc  string `json:"longdesc"`
-	Type      string `json:"type"`
-	Required  bool   `json:"required"`
-	Example   string `json:"example"`
-	Value     string `json:"value"`
-}
-
-// crmsh returns actual booleans for values such as database.install.
-// Keep the form-facing representation textual, as Rails' select_tag does.
-func (p *wizardParameter) UnmarshalJSON(data []byte) error {
-	type plain wizardParameter
-	var value struct {
-		*plain
-		Value json.RawMessage `json:"value"`
-	}
-	value.plain = (*plain)(p)
-	if err := json.Unmarshal(data, &value); err != nil {
-		return err
-	}
-	if len(value.Value) == 0 || string(value.Value) == "null" {
-		p.Value = ""
-		return nil
-	}
-	var text string
-	if json.Unmarshal(value.Value, &text) == nil {
-		p.Value = text
-		return nil
-	}
-	var boolean bool
-	if json.Unmarshal(value.Value, &boolean) == nil {
-		p.Value = fmt.Sprint(boolean)
-		return nil
-	}
-	var number json.Number
-	if json.Unmarshal(value.Value, &number) == nil {
-		p.Value = number.String()
-		return nil
-	}
-	return fmt.Errorf("Unsupported wizard parameter value")
-}
-
+type wizardParameter = crmsh.ScriptParameter
 type mailtoParameter = wizardParameter
-
-type wizardStep struct {
-	Name       string            `json:"name"`
-	Shortdesc  string            `json:"shortdesc"`
-	Longdesc   string            `json:"longdesc"`
-	Required   bool              `json:"required"`
-	Parameters []wizardParameter `json:"parameters"`
-	Steps      []wizardStep      `json:"steps"`
-}
-type resourceWizardDefinition struct {
-	Shortdesc string       `json:"shortdesc"`
-	Longdesc  string       `json:"longdesc"`
-	Steps     []wizardStep `json:"steps"`
-}
+type wizardStep = crmsh.ScriptStep
+type resourceWizardDefinition = crmsh.ScriptDefinition
 
 type mailtoDefinition = resourceWizardDefinition
 

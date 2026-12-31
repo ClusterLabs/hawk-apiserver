@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 )
 
@@ -202,6 +203,9 @@ func db2FormParams(r *http.Request, definition resourceWizardDefinition, view db
 	}
 	return params
 }
+
+var wizardDigits = regexp.MustCompile(`^[0-9]+$`)
+
 func validateDB2Params(params db2Params, view db2View) error {
 	allowed := map[string]db2Field{}
 	for _, field := range view.Fields {

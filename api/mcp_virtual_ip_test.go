@@ -32,7 +32,7 @@ func TestMCPVirtualIPWizard(t *testing.T) {
 				return []byte(`{"shortdesc":"Configure cluster resources","rc":true}`), nil
 			}
 			w := httptest.NewRecorder()
-			serveMCPVirtualIPWizard(w, httptest.NewRequest("POST", "/", strings.NewReader(`{"id":"vip","ip":"192.0.2.10","cidr_netmask":"24","nic":"eth0"}`)), run)
+			serveMCPVirtualIP(w, httptest.NewRequest("POST", "/", strings.NewReader(`{"id":"vip","ip":"192.0.2.10","cidr_netmask":"24","nic":"eth0"}`)), run)
 			switch scenario {
 			case "success":
 				require.Equal(t, 200, w.Code, w.Body.String())
@@ -55,13 +55,13 @@ func TestMCPVirtualIPWizard(t *testing.T) {
 func TestMCPVirtualIPWizardRejectsInvalidInput(t *testing.T) {
 	for _, body := range []string{`{`, `{} {}`, `{"id":"vip","ip":"192.0.2.10","unknown":true}`, `{"id":"vip"}`, `{"ip":"192.0.2.10"}`, `{"id":"vip","ip":"192.0.2.10","cidr_netmask":"abc"}`} {
 		w := httptest.NewRecorder()
-		serveMCPVirtualIPWizard(w, httptest.NewRequest("POST", "/", strings.NewReader(body)), func(_ context.Context, op string, _ wizardParams) ([]byte, error) {
+		serveMCPVirtualIP(w, httptest.NewRequest("POST", "/", strings.NewReader(body)), func(_ context.Context, op string, _ wizardParams) ([]byte, error) {
 			require.Equal(t, "show", op, "invalid inputs must not verify or apply")
 			return []byte(virtualIPFixture), nil
 		})
 		require.Equal(t, 400, w.Code, body)
 	}
 	w := httptest.NewRecorder()
-	serveMCPVirtualIPWizard(w, httptest.NewRequest("GET", "/", nil), nil)
+	serveMCPVirtualIP(w, httptest.NewRequest("GET", "/", nil), nil)
 	require.Equal(t, 405, w.Code)
 }
