@@ -205,7 +205,7 @@ def test_check_remaining_location_deleted(invoke: ToolCaller, location_id: str) 
 
 
 def test_create_wizard_virtual_ip(invoke: ToolCaller, virtual_ip: str) -> None:
-    """Create and verify the wizard resource; intentionally leave it configured."""
+    """Create and verify the Virtual IP wizard resource."""
     address = ipaddress.ip_interface(virtual_ip)
     params = {"id": "mcp-vip", "ip": str(address.ip),
               "cidr_netmask": str(address.network.prefixlen)}
@@ -218,6 +218,19 @@ def test_create_wizard_virtual_ip(invoke: ToolCaller, virtual_ip: str) -> None:
     if actual.get("ip") != params["ip"] or actual.get("cidr_netmask") != params["cidr_netmask"]:
         raise RuntimeError("Virtual IP wizard did not save the requested address and netmask")
     print_pass(f"create_wizard_virtual_ip: Created {params['id']} with {virtual_ip} and verified its configuration.")
+
+
+def test_cleanup_wizard_virtual_ip(invoke: ToolCaller) -> None:
+    """Delete the wizard's IPaddr2 primitive through the existing MCP tool."""
+    test_delete_primitive(invoke, "mcp-vip")
+    wait_for_resource("mcp-vip", present=False)
+    result = invoke("get_configure_primitive", {"id": "mcp-vip"})
+    if not result.isError or not any(
+        isinstance(item, TextContent) and "Hawk returned HTTP 404:" in item.text
+        for item in result.content
+    ):
+        raise RuntimeError("Expected the deleted Virtual IP primitive to return HTTP 404")
+    print_pass("delete_configure_primitive: Removed mcp-vip and verified its configuration is gone.")
 
 
 def hawk_environment(password: str) -> dict[str, str]:
@@ -269,6 +282,7 @@ def run_tests(password: str, virtual_ip: str | None = None) -> None:
             run_resource_tests(invoke, resource_id, first, second)
             if virtual_ip:
                 test_create_wizard_virtual_ip(invoke, virtual_ip)
+                test_cleanup_wizard_virtual_ip(invoke)
 
 
 def run_resource_tests(invoke: ToolCaller, resource_id: str, first: dict[str, str], second: dict[str, str]) -> None:
@@ -290,7 +304,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("-s", metavar="PASSWORD", required=True, help="Hawk password for hacluster")
     parser.add_argument("-I", "--virtual-ip", type=ipaddress.ip_interface,
-                        help="Unused service IP with CIDR for the wizard test; leaves mcp-vip configured")
+                        help="Unused service IP with CIDR for the wizard creation and cleanup tests")
     arguments = parser.parse_args()
     run_tests(arguments.s, str(arguments.virtual_ip) if arguments.virtual_ip else None)
 
