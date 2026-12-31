@@ -100,9 +100,13 @@ func submitResourceWizard(w http.ResponseWriter, r *http.Request, run resourceWi
 		return
 	}
 	var result healthResult
-	if config.Name == "virtual-ip" {
+	if config.Name == "virtual-ip" || config.Name == "database" {
 		var err error
-		result, err = crmsh.ConfigureVirtualIPParams(r.Context(), run, params)
+		if config.Name == "database" {
+			result, err = crmsh.ConfigureMySQLParams(r.Context(), run, params)
+		} else {
+			result, err = crmsh.ConfigureVirtualIPParams(r.Context(), run, params)
+		}
 		if err != nil {
 			if errors.Is(err, crmsh.ErrInvalidResourceDefinition) {
 				http.Error(w, err.Error(), 400)

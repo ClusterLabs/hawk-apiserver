@@ -287,6 +287,20 @@ def create_configure_email(id: str, email: str, subject: str = "") -> dict:
 
 
 @mcp.tool()
+def create_configure_mysql(id: str, test_table: str = "", install: bool = False) -> dict:
+    """Create a MySQL/MariaDB Database resource in the live cluster.
+
+    Equivalent to the Hawk UI wizard at Configuration -> Wizards -> Database ->
+    MySQL/MariaDB Database, or the direct link /cib/live/wizards/database.
+
+    Verifies before applying. Pacemaker may start the resource immediately.
+    Set install to true to install database packages and disable the standalone
+    MySQL service so the cluster can manage it. Other values use crmsh defaults.
+    """
+    return call('mysql', {"id": id, "test_table": test_table, "install": install}, group="configure")
+
+
+@mcp.tool()
 def do_verify_health_and_configuration() -> dict:
     """Collect information and check cluster health without changing configuration.
 
