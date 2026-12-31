@@ -364,6 +364,45 @@ def test_cleanup_configure_db2(invoke: ToolCaller) -> None:
     print_pass("delete_configure_group/primitive: Removed g-mcp-db2 and all three DB2 primitives.")
 
 
+def test_create_configure_oracle(invoke: ToolCaller) -> None:
+    call_tool(invoke, "create_configure_oracle", {"id": "mcp-oracle"})
+    database = tool_response(invoke, "get_configure_primitive", {"id": "mcp-oracle"})
+    expected = {"sid": "OracleDB", "home": "/srv/oracledb", "user": "oracle"}
+    if (database.get("agent") != "ocf:heartbeat:oracle"
+            or any(database.get("params", {}).get(name) != value for name, value in expected.items())):
+        raise RuntimeError("Oracle database did not retain its agent and default parameters")
+    listener = tool_response(invoke, "get_configure_primitive", {"id": "lsn-mcp-oracle"})
+    if (listener.get("agent") != "ocf:heartbeat:oralsnr"
+            or any(listener.get("params", {}).get(name) != value for name, value in expected.items())
+            or listener.get("params", {}).get("listener") != "LISTENER"):
+        raise RuntimeError("Oracle listener did not retain its agent and default parameters")
+    configuration = subprocess.run(["cibadmin", "--query"], capture_output=True, check=True, timeout=10)
+    root = ElementTree.fromstring(configuration.stdout)
+    colocation = root.find('./configuration/constraints/rsc_colocation[@id="lsn-with-mcp-oracle"]')
+    order = root.find('./configuration/constraints/rsc_order[@id="lsn-before-mcp-oracle"]')
+    if (colocation is None or colocation.get("rsc") != "mcp-oracle"
+            or colocation.get("with-rsc") != "lsn-mcp-oracle" or colocation.get("score") != "INFINITY"
+            or order is None or order.get("first") != "lsn-mcp-oracle"
+            or order.get("then") != "mcp-oracle" or order.get("kind") != "Mandatory"):
+        raise RuntimeError("Oracle ordering and colocation constraints were not configured correctly")
+    print_pass("create_configure_oracle: Created mcp-oracle and lsn-mcp-oracle and verified their defaults and constraints.")
+
+
+def test_cleanup_configure_oracle(invoke: ToolCaller) -> None:
+    stop_and_delete_resource(invoke, "mcp-oracle", "primitive")
+    stop_and_delete_resource(invoke, "lsn-mcp-oracle", "primitive")
+    wait_for_resource("mcp-oracle", present=False)
+    wait_for_resource("lsn-mcp-oracle", present=False)
+    configuration = subprocess.run(["cibadmin", "--query"], capture_output=True, check=True, timeout=10)
+    root = ElementTree.fromstring(configuration.stdout)
+    if (root.find('.//primitive[@id="mcp-oracle"]') is not None
+            or root.find('.//primitive[@id="lsn-mcp-oracle"]') is not None
+            or root.find('.//rsc_colocation[@id="lsn-with-mcp-oracle"]') is not None
+            or root.find('.//rsc_order[@id="lsn-before-mcp-oracle"]') is not None):
+        raise RuntimeError("Oracle cleanup left resources or constraints configured")
+    print_pass("delete_configure_primitive: Removed both Oracle primitives and their constraints.")
+
+
 def hawk_environment(password: str) -> dict[str, str]:
     env = {
         **os.environ,
@@ -421,6 +460,8 @@ def run_tests(password: str, virtual_ip: str | None = None) -> None:
             test_cleanup_configure_mysql(invoke)
             test_create_configure_db2(invoke)
             test_cleanup_configure_db2(invoke)
+            test_create_configure_oracle(invoke)
+            test_cleanup_configure_oracle(invoke)
 
 
 def run_resource_tests(invoke: ToolCaller, resource_id: str, first: dict[str, str], second: dict[str, str]) -> None:
