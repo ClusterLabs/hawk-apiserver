@@ -263,6 +263,9 @@ def delete_configure_alert(id: str) -> dict:
 def create_configure_virtual_ip(id: str, ip: str, cidr_netmask: str | None = None, broadcast: str | None = None, nic: str | None = None) -> dict:
     """Create a Virtual IP resource in the live cluster.
 
+    Equivalent to the Hawk UI wizard at Configuration -> Wizards -> Basic ->
+    Virtual IP, or the direct link /cib/live/wizards/virtual-ip.
+
     Creates an IPaddr2 resource that Pacemaker may start immediately. Use an
     available cluster service IP, not a node's management address. Optional
     values use the same crmsh defaults as the web wizard.
@@ -274,6 +277,9 @@ def create_configure_virtual_ip(id: str, ip: str, cidr_netmask: str | None = Non
 def create_configure_email(id: str, email: str, subject: str = "") -> dict:
     """Create a live MailTo notification primitive and clone c-<id>.
 
+    Equivalent to the Hawk UI wizard at Configuration -> Wizards -> Basic ->
+    E-Mail, or the direct link /cib/live/wizards/mailto.
+
     Pacemaker may start the resource immediately. Returns primitive_id and
     clone_id so callers can inspect or remove both configured objects.
     """
@@ -283,6 +289,9 @@ def create_configure_email(id: str, email: str, subject: str = "") -> dict:
 @mcp.tool()
 def do_verify_health_and_configuration() -> dict:
     """Collect information and check cluster health without changing configuration.
+
+    Equivalent to the Hawk UI wizard at Configuration -> Wizards -> Basic ->
+    Verify health and configuration, or the direct link /cib/live/wizards/health.
 
     Returns completed actions and the report in output. A successful operation
     means the checks executed; the report may still contain cluster warnings.

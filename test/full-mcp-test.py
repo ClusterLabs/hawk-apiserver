@@ -84,7 +84,7 @@ def tool_response(invoke: ToolCaller, name: str, arguments: dict[str, Any]) -> d
     response = result.structuredContent
     if response is None and len(result.content) == 1 and isinstance(result.content[0], TextContent):
         response = json.loads(result.content[0].text)
-    if not isinstance(response, dict) or response.get("id") != arguments["id"]:
+    if not isinstance(response, dict) or ("id" in arguments and response.get("id") != arguments["id"]):
         raise RuntimeError(f"{name} returned an unexpected response")
     return response
 
@@ -233,6 +233,25 @@ def test_cleanup_wizard_virtual_ip(invoke: ToolCaller) -> None:
     print_pass("delete_configure_primitive: Removed mcp-vip and verified its configuration is gone.")
 
 
+def test_do_verify_health_and_configuration(invoke: ToolCaller) -> None:
+    """Check execution success, independently of cluster-health warnings."""
+    response = tool_response(invoke, "do_verify_health_and_configuration", {})
+    if response.get("status") != "ok" or response.get("errors"):
+        raise RuntimeError("Health and configuration check did not complete successfully")
+    actions = response.get("actions", [])
+    expected = ["Collect information", "Run cluster health check", "Report cluster state"]
+    if [action.get("shortdesc") for action in actions] != expected:
+        raise RuntimeError("Health check did not return all three expected actions")
+    for action in actions:
+        rc = action.get("rc")
+        successful = rc if isinstance(rc, bool) else isinstance(rc, int) and rc == 0
+        if not successful or action.get("error"):
+            raise RuntimeError(f"Health action did not complete: {action.get('shortdesc')}")
+    if not isinstance(response.get("output"), str) or not response["output"].strip():
+        raise RuntimeError("Health check did not return a report")
+    print_pass("do_verify_health_and_configuration: All three actions completed and returned a report.")
+
+
 def test_create_configure_email(invoke: ToolCaller) -> None:
     arguments = {"id": "mcp-email", "email": "mail1@suse.de", "subject": "Subject1"}
     response = tool_response(invoke, "create_configure_email", arguments)
@@ -324,6 +343,7 @@ def run_tests(password: str, virtual_ip: str | None = None) -> None:
     with start_blocking_portal() as portal:
         with portal.wrap_async_context_manager(open_mcp_session(server)) as client:
             invoke = partial(portal.call, client.call_tool)
+            test_do_verify_health_and_configuration(invoke)
             run_resource_tests(invoke, resource_id, first, second)
             if virtual_ip:
                 test_create_configure_virtual_ip(invoke, virtual_ip)
