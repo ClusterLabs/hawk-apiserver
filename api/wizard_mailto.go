@@ -13,70 +13,12 @@ import (
 	"github.com/ClusterLabs/hawk-apiserver/internal/crmsh"
 )
 
-type wizardParams map[string]string
+type wizardParams = crmsh.ScriptParams
 type mailtoParams = wizardParams
-
-type wizardParameter struct {
-	Advanced  bool   `json:"advanced"`
-	Label     string `json:"-"`
-	Name      string `json:"name"`
-	Shortdesc string `json:"shortdesc"`
-	Longdesc  string `json:"longdesc"`
-	Type      string `json:"type"`
-	Required  bool   `json:"required"`
-	Example   string `json:"example"`
-	Value     string `json:"value"`
-}
-
-// crmsh returns actual booleans for values such as database.install.
-// Keep the form-facing representation textual, as Rails' select_tag does.
-func (p *wizardParameter) UnmarshalJSON(data []byte) error {
-	type plain wizardParameter
-	var value struct {
-		*plain
-		Value json.RawMessage `json:"value"`
-	}
-	value.plain = (*plain)(p)
-	if err := json.Unmarshal(data, &value); err != nil {
-		return err
-	}
-	if len(value.Value) == 0 || string(value.Value) == "null" {
-		p.Value = ""
-		return nil
-	}
-	var text string
-	if json.Unmarshal(value.Value, &text) == nil {
-		p.Value = text
-		return nil
-	}
-	var boolean bool
-	if json.Unmarshal(value.Value, &boolean) == nil {
-		p.Value = fmt.Sprint(boolean)
-		return nil
-	}
-	var number json.Number
-	if json.Unmarshal(value.Value, &number) == nil {
-		p.Value = number.String()
-		return nil
-	}
-	return fmt.Errorf("Unsupported wizard parameter value")
-}
-
+type wizardParameter = crmsh.ScriptParameter
 type mailtoParameter = wizardParameter
-
-type wizardStep struct {
-	Name       string            `json:"name"`
-	Shortdesc  string            `json:"shortdesc"`
-	Longdesc   string            `json:"longdesc"`
-	Required   bool              `json:"required"`
-	Parameters []wizardParameter `json:"parameters"`
-	Steps      []wizardStep      `json:"steps"`
-}
-type resourceWizardDefinition struct {
-	Shortdesc string       `json:"shortdesc"`
-	Longdesc  string       `json:"longdesc"`
-	Steps     []wizardStep `json:"steps"`
-}
+type wizardStep = crmsh.ScriptStep
+type resourceWizardDefinition = crmsh.ScriptDefinition
 
 type mailtoDefinition = resourceWizardDefinition
 
@@ -146,21 +88,7 @@ func mailtoResult(ctx context.Context, operation string, params mailtoParams, ru
 }
 
 func validateMailtoParams(params mailtoParams) error {
-	for name := range params {
-		if name != "id" && name != "email" && name != "subject" {
-			return fmt.Errorf("Invalid mail wizard parameter")
-		}
-	}
-	if strings.TrimSpace(params["id"]) == "" {
-		return fmt.Errorf("id is required")
-	}
-	if strings.Contains(params["id"], " ") {
-		return fmt.Errorf("Must be a valid resource ID")
-	}
-	if strings.TrimSpace(params["email"]) == "" {
-		return fmt.Errorf("email is required")
-	}
-	return nil
+	return crmsh.ValidateEmailParams(params)
 }
 
 // Retain form values for Back, as Ruby's one-hour wizard cache does. The cookie
@@ -274,13 +202,10 @@ func submitMailtoWizard(w http.ResponseWriter, r *http.Request, run mailtoComman
 		http.Error(w, err.Error(), 400)
 		return
 	}
-	result := mailtoResult(r.Context(), "verify", params, run)
-	if len(result.Errors) == 0 {
-		expected := len(result.Actions)
-		result = mailtoResult(r.Context(), "run", params, run)
-		if len(result.Errors) == 0 && len(result.Actions) != expected {
-			result.Errors = append(result.Errors, fmt.Sprintf("Mail wizard returned %d of %d expected action results", len(result.Actions), expected))
-		}
+	result, err := crmsh.ConfigureEmail(r.Context(), crmsh.ScriptCommand(run), crmsh.Email{ID: params["id"], Email: params["email"], Subject: params["subject"]})
+	if err != nil {
+		http.Error(w, err.Error(), 400)
+		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	if len(result.Errors) > 0 {

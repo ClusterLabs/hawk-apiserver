@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"regexp"
+
+	"github.com/ClusterLabs/hawk-apiserver/internal/crmsh"
 	"strings"
 )
 
-type db2Params map[string]any
-type db2Command func(context.Context, string, db2Params) ([]byte, error)
+type db2Params = crmsh.NestedScriptParams
+type db2Command = crmsh.NestedScriptCommand
 type db2Field struct {
 	wizardParameter
 	FieldID       string
@@ -202,6 +205,9 @@ func db2FormParams(r *http.Request, definition resourceWizardDefinition, view db
 	}
 	return params
 }
+
+var wizardDigits = regexp.MustCompile(`^[0-9]+$`)
+
 func validateDB2Params(params db2Params, view db2View) error {
 	allowed := map[string]db2Field{}
 	for _, field := range view.Fields {
@@ -338,14 +344,7 @@ func submitNestedWizard(w http.ResponseWriter, r *http.Request, run db2Command, 
 		http.Error(w, err.Error(), 400)
 		return
 	}
-	result := db2Result(r.Context(), "verify", params, run)
-	if len(result.Errors) == 0 {
-		expected := len(result.Actions)
-		result = db2Result(r.Context(), "run", params, run)
-		if len(result.Errors) == 0 && len(result.Actions) != expected {
-			result.Errors = append(result.Errors, fmt.Sprintf("%s wizard returned %d of %d expected action results", config.Title, len(result.Actions), expected))
-		}
-	}
+	result := crmsh.ApplyNestedScript(r.Context(), params, run, config.Title)
 	w.Header().Set("Content-Type", "application/json")
 	if len(result.Errors) > 0 {
 		w.WriteHeader(422)

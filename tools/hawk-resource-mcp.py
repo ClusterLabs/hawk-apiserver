@@ -260,14 +260,92 @@ def delete_configure_alert(id: str) -> dict:
 
 
 @mcp.tool()
-def create_wizard_virtual_ip(id: str, ip: str, cidr_netmask: str | None = None, broadcast: str | None = None, nic: str | None = None) -> dict:
-    """Verify and apply the Virtual IP wizard to the live cluster.
+def create_configure_virtual_ip(id: str, ip: str, cidr_netmask: str | None = None, broadcast: str | None = None, nic: str | None = None) -> dict:
+    """Create a Virtual IP resource in the live cluster.
+
+    Equivalent to the Hawk UI wizard at Configuration -> Wizards -> Basic ->
+    Virtual IP, or the direct link /cib/live/wizards/virtual-ip.
 
     Creates an IPaddr2 resource that Pacemaker may start immediately. Use an
     available cluster service IP, not a node's management address. Optional
     values use the same crmsh defaults as the web wizard.
     """
-    return call('virtual-ip', {"id": id, "ip": ip, "cidr_netmask": cidr_netmask, "broadcast": broadcast, "nic": nic}, group="wizards")
+    return call('virtual-ip', {"id": id, "ip": ip, "cidr_netmask": cidr_netmask, "broadcast": broadcast, "nic": nic}, group="configure")
+
+
+@mcp.tool()
+def create_configure_email(id: str, email: str, subject: str = "") -> dict:
+    """Create a live MailTo notification primitive and clone c-<id>.
+
+    Equivalent to the Hawk UI wizard at Configuration -> Wizards -> Basic ->
+    E-Mail, or the direct link /cib/live/wizards/mailto.
+
+    Pacemaker may start the resource immediately. Returns primitive_id and
+    clone_id so callers can inspect or remove both configured objects.
+    """
+    return call('email', {"id": id, "email": email, "subject": subject}, group="configure")
+
+
+@mcp.tool()
+def create_configure_mysql(id: str, test_table: str = "", install: bool = False) -> dict:
+    """Create a MySQL/MariaDB Database resource in the live cluster.
+
+    Equivalent to the Hawk UI wizard at Configuration -> Wizards -> Database ->
+    MySQL/MariaDB Database, or the direct link /cib/live/wizards/database.
+
+    Verifies before applying. Pacemaker may start the resource immediately.
+    Set install to true to install database packages and disable the standalone
+    MySQL service so the cluster can manage it. Other values use crmsh defaults.
+    """
+    return call('mysql', {"id": id, "test_table": test_table, "install": install}, group="configure")
+
+
+@mcp.tool()
+def create_configure_db2(id: str, ip: str, device: str, instance: str = "", virtual_ip_id: str = "", filesystem_id: str = "", cidr_netmask: str = "", nic: str = "", directory: str = "", fstype: str = "", options: str = "") -> dict:
+    """Create an IBM DB2 database, service IP, filesystem and stopped group g-<id>.
+
+    Equivalent to the Hawk UI wizard at Configuration -> Wizards -> Database ->
+    IBM DB2 Database, or the direct link /cib/live/wizards/db2.
+
+    Verifies before applying. Omitted optional fields use the installed crmsh
+    defaults, including db2inst1, db2-virtual-ip, db2-fs, /db2/db2inst1 and xfs.
+    Use an available service IP and an existing filesystem device. This configures
+    the resources; it does not install DB2 or format the device.
+    """
+    return call('db2', {"id": id, "ip": ip, "device": device, "instance": instance,
+                        "virtual_ip_id": virtual_ip_id, "filesystem_id": filesystem_id,
+                        "cidr_netmask": cidr_netmask, "nic": nic, "directory": directory,
+                        "fstype": fstype, "options": options}, group="configure")
+
+
+@mcp.tool()
+def create_configure_oracle(id: str, sid: str = "", listener: str = "", home: str = "", user: str = "") -> dict:
+    """Create an Oracle Database resource and its listener lsn-<id>.
+
+    Equivalent to the Hawk UI wizard at Configuration -> Wizards -> Database ->
+    Oracle Database, or the direct link /cib/live/wizards/oracle.
+
+    Verifies before applying and creates ordering and colocation constraints for
+    the database and listener. Pacemaker may start the resources immediately.
+    Omitted settings use the installed crmsh defaults, including OracleDB,
+    LISTENER, /srv/oracledb and oracle. This configures cluster resources;
+    it does not install Oracle or create the database itself.
+    """
+    return call('oracle', {"id": id, "sid": sid, "listener": listener,
+                           "home": home, "user": user}, group="configure")
+
+
+@mcp.tool()
+def do_verify_health_and_configuration() -> dict:
+    """Collect information and check cluster health without changing configuration.
+
+    Equivalent to the Hawk UI wizard at Configuration -> Wizards -> Basic ->
+    Verify health and configuration, or the direct link /cib/live/wizards/health.
+
+    Returns completed actions and the report in output. A successful operation
+    means the checks executed; the report may still contain cluster warnings.
+    """
+    return call('verify-health-and-configuration', {}, group="operations")
 
 
 if __name__ == "__main__":
