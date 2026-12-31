@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Smoke-test resource operations and the Virtual IP wizard through Hawk MCP."""
+"""Smoke-test resource operations and configurations through Hawk MCP."""
 
 import argparse
 import ipaddress
@@ -297,6 +297,29 @@ def test_cleanup_configure_email(invoke: ToolCaller) -> None:
     print_pass("delete_configure_clone/primitive: Removed c-mcp-email and mcp-email and verified both are gone.")
 
 
+def test_create_configure_mysql(invoke: ToolCaller) -> None:
+    arguments = {"id": "mcp-mysql", "test_table": "table1", "install": False}
+    call_tool(invoke, "create_configure_mysql", arguments)
+    wait_for_resource("mcp-mysql", present=True)
+    primitive = tool_response(invoke, "get_configure_primitive", {"id": "mcp-mysql"})
+    if (primitive.get("agent") != "ocf:heartbeat:mysql"
+            or primitive.get("params", {}).get("test_table") != arguments["test_table"]):
+        raise RuntimeError("MySQL/MariaDB primitive did not retain its agent and test table")
+    print_pass("create_configure_mysql: Created mcp-mysql and verified its configuration.")
+
+
+def test_cleanup_configure_mysql(invoke: ToolCaller) -> None:
+    stop_and_delete_resource(invoke, "mcp-mysql", "primitive")
+    wait_for_resource("mcp-mysql", present=False)
+    result = invoke("get_configure_primitive", {"id": "mcp-mysql"})
+    if not result.isError or not any(
+        isinstance(item, TextContent) and "Hawk returned HTTP 404:" in item.text
+        for item in result.content
+    ):
+        raise RuntimeError("Expected the deleted MySQL/MariaDB primitive to return HTTP 404")
+    print_pass("delete_configure_primitive: Removed mcp-mysql and verified its configuration is gone.")
+
+
 def hawk_environment(password: str) -> dict[str, str]:
     env = {
         **os.environ,
@@ -350,6 +373,8 @@ def run_tests(password: str, virtual_ip: str | None = None) -> None:
                 test_cleanup_wizard_virtual_ip(invoke)
             test_create_configure_email(invoke)
             test_cleanup_configure_email(invoke)
+            test_create_configure_mysql(invoke)
+            test_cleanup_configure_mysql(invoke)
 
 
 def run_resource_tests(invoke: ToolCaller, resource_id: str, first: dict[str, str], second: dict[str, str]) -> None:
