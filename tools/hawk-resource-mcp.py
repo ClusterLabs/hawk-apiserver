@@ -301,6 +301,24 @@ def create_configure_mysql(id: str, test_table: str = "", install: bool = False)
 
 
 @mcp.tool()
+def create_configure_db2(id: str, ip: str, device: str, instance: str = "", virtual_ip_id: str = "", filesystem_id: str = "", cidr_netmask: str = "", nic: str = "", directory: str = "", fstype: str = "", options: str = "") -> dict:
+    """Create an IBM DB2 database, service IP, filesystem and stopped group g-<id>.
+
+    Equivalent to the Hawk UI wizard at Configuration -> Wizards -> Database ->
+    IBM DB2 Database, or the direct link /cib/live/wizards/db2.
+
+    Verifies before applying. Omitted optional fields use the installed crmsh
+    defaults, including db2inst1, db2-virtual-ip, db2-fs, /db2/db2inst1 and xfs.
+    Use an available service IP and an existing filesystem device. This configures
+    the resources; it does not install DB2 or format the device.
+    """
+    return call('db2', {"id": id, "ip": ip, "device": device, "instance": instance,
+                        "virtual_ip_id": virtual_ip_id, "filesystem_id": filesystem_id,
+                        "cidr_netmask": cidr_netmask, "nic": nic, "directory": directory,
+                        "fstype": fstype, "options": options}, group="configure")
+
+
+@mcp.tool()
 def do_verify_health_and_configuration() -> dict:
     """Collect information and check cluster health without changing configuration.
 

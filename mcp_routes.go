@@ -14,6 +14,7 @@ import (
 )
 
 func registerMCPRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/mcp/v1/configure/db2", methodOnly(http.MethodPost, authMiddleware(api.MCPDB2Handler)))
 	mux.HandleFunc("/api/mcp/v1/configure/mysql", methodOnly(http.MethodPost, authMiddleware(api.MCPMySQLHandler)))
 	mux.HandleFunc("/api/mcp/v1/operations/verify-health-and-configuration", methodOnly(http.MethodPost, authMiddleware(api.MCPVerifyHealthHandler)))
 	mux.HandleFunc("/api/mcp/v1/configure/email", methodOnly(http.MethodPost, authMiddleware(api.MCPEmailHandler)))
