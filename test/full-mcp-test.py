@@ -233,6 +233,51 @@ def test_cleanup_wizard_virtual_ip(invoke: ToolCaller) -> None:
     print_pass("delete_configure_primitive: Removed mcp-vip and verified its configuration is gone.")
 
 
+def test_create_configure_email(invoke: ToolCaller) -> None:
+    arguments = {"id": "mcp-email", "email": "mail1@suse.de", "subject": "Subject1"}
+    response = tool_response(invoke, "create_configure_email", arguments)
+    if (response.get("status") != "ok" or response.get("primitive_id") != "mcp-email"
+            or response.get("clone_id") != "c-mcp-email"):
+        raise RuntimeError("Email creation did not return the expected primitive and clone IDs")
+    primitive = tool_response(invoke, "get_configure_primitive", {"id": "mcp-email"})
+    if primitive.get("agent") != "ocf:heartbeat:MailTo" or primitive.get("params", {}).get("email") != arguments["email"] or primitive.get("params", {}).get("subject") != arguments["subject"]:
+        raise RuntimeError("Email primitive did not retain its agent, email and subject")
+    configuration = subprocess.run(["cibadmin", "--query"], capture_output=True, check=True, timeout=10)
+    root = ElementTree.fromstring(configuration.stdout)
+    if root.find('./configuration/resources/clone[@id="c-mcp-email"]/primitive[@id="mcp-email"]') is None:
+        raise RuntimeError("Email primitive was not created inside c-mcp-email")
+    print_pass("create_configure_email: Created mcp-email and c-mcp-email and verified their configuration.")
+
+
+def stop_and_delete_resource(invoke: ToolCaller, resource_id: str, kind: str) -> None:
+    result = invoke("do_resource_stop", {"resource_id": resource_id})
+    if result.isError:
+        raise RuntimeError(f"Could not stop {resource_id}: {result.content}")
+    # Stopping is asynchronous. Retry only the explicit running-resource response.
+    for _ in range(20):
+        result = invoke(f"delete_configure_{kind}", {"id": resource_id})
+        if not result.isError:
+            if tool_response(lambda *_: result, f"delete_configure_{kind}", {"id": resource_id}).get("status") != "ok":
+                raise RuntimeError(f"Deletion of {resource_id} returned an unexpected status")
+            return
+        if not any(isinstance(item, TextContent) and "Hawk returned HTTP 409:" in item.text for item in result.content):
+            raise RuntimeError(f"Could not delete {resource_id}: {result.content}")
+        time.sleep(1)
+    raise RuntimeError(f"Resource {resource_id} did not stop before deletion")
+
+
+def test_cleanup_configure_email(invoke: ToolCaller) -> None:
+    stop_and_delete_resource(invoke, "c-mcp-email", "clone")
+    stop_and_delete_resource(invoke, "mcp-email", "primitive")
+    wait_for_resource("mcp-email", present=False)
+    configuration = subprocess.run(["cibadmin", "--query"], capture_output=True, check=True, timeout=10)
+    root = ElementTree.fromstring(configuration.stdout)
+    if (root.find('.//clone[@id="c-mcp-email"]') is not None
+            or root.find('.//primitive[@id="mcp-email"]') is not None):
+        raise RuntimeError("Email cleanup left its primitive or clone configured")
+    print_pass("delete_configure_clone/primitive: Removed c-mcp-email and mcp-email and verified both are gone.")
+
+
 def hawk_environment(password: str) -> dict[str, str]:
     env = {
         **os.environ,
@@ -283,6 +328,8 @@ def run_tests(password: str, virtual_ip: str | None = None) -> None:
             if virtual_ip:
                 test_create_configure_virtual_ip(invoke, virtual_ip)
                 test_cleanup_wizard_virtual_ip(invoke)
+            test_create_configure_email(invoke)
+            test_cleanup_configure_email(invoke)
 
 
 def run_resource_tests(invoke: ToolCaller, resource_id: str, first: dict[str, str], second: dict[str, str]) -> None:
