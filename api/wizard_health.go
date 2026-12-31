@@ -128,14 +128,7 @@ func submitHealthWizard(w http.ResponseWriter, r *http.Request, run healthComman
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	result := healthCommandResult(r.Context(), "verify", run)
-	if len(result.Errors) == 0 {
-		expectedActions := len(result.Actions)
-		result = healthCommandResult(r.Context(), "run", run)
-		if len(result.Errors) == 0 && len(result.Actions) != expectedActions {
-			result.Errors = append(result.Errors, fmt.Sprintf("Health check returned %d of %d expected action results", len(result.Actions), expectedActions))
-		}
-	}
+	result := crmsh.VerifyHealthAndConfiguration(r.Context(), run)
 	log.Printf("Health wizard Apply: completed_actions=%d errors=%d", len(result.Actions), len(result.Errors))
 	if len(result.Errors) > 0 {
 		w.WriteHeader(http.StatusUnprocessableEntity)

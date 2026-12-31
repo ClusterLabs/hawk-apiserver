@@ -280,5 +280,15 @@ def create_configure_email(id: str, email: str, subject: str = "") -> dict:
     return call('email', {"id": id, "email": email, "subject": subject}, group="configure")
 
 
+@mcp.tool()
+def do_verify_health_and_configuration() -> dict:
+    """Collect information and check cluster health without changing configuration.
+
+    Returns completed actions and the report in output. A successful operation
+    means the checks executed; the report may still contain cluster warnings.
+    """
+    return call('verify-health-and-configuration', {}, group="operations")
+
+
 if __name__ == "__main__":
     mcp.run(transport="stdio")
