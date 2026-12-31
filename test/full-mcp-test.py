@@ -320,6 +320,50 @@ def test_cleanup_configure_mysql(invoke: ToolCaller) -> None:
     print_pass("delete_configure_primitive: Removed mcp-mysql and verified its configuration is gone.")
 
 
+def test_create_configure_db2(invoke: ToolCaller) -> None:
+    arguments = {"id": "mcp-db2", "ip": "192.0.2.10", "device": "/dev/null", "options": "rw"}
+    call_tool(invoke, "create_configure_db2", arguments)
+    database = tool_response(invoke, "get_configure_primitive", {"id": "mcp-db2"})
+    if (database.get("agent") != "ocf:heartbeat:db2"
+            or database.get("params", {}).get("instance") != "db2inst1"):
+        raise RuntimeError("DB2 primitive did not retain its agent and default instance")
+    virtual_ip = tool_response(invoke, "get_configure_primitive", {"id": "db2-virtual-ip"})
+    if (virtual_ip.get("agent") != "ocf:heartbeat:IPaddr2"
+            or virtual_ip.get("params", {}).get("ip") != arguments["ip"]):
+        raise RuntimeError("DB2 service IP did not retain its agent and address")
+    filesystem = tool_response(invoke, "get_configure_primitive", {"id": "db2-fs"})
+    expected = {"device": "/dev/null", "directory": "/db2/db2inst1", "fstype": "xfs", "options": "rw"}
+    if (filesystem.get("agent") != "ocf:heartbeat:Filesystem"
+            or any(filesystem.get("params", {}).get(name) != value for name, value in expected.items())):
+        raise RuntimeError("DB2 filesystem did not retain its agent and parameters")
+    configuration = subprocess.run(["cibadmin", "--query"], capture_output=True, check=True, timeout=10)
+    root = ElementTree.fromstring(configuration.stdout)
+    group = root.find('./configuration/resources/group[@id="g-mcp-db2"]')
+    if (group is None
+            or [primitive.get("id") for primitive in group.findall("primitive")] != ["db2-virtual-ip", "db2-fs", "mcp-db2"]
+            or group.find('./meta_attributes/nvpair[@name="target-role"][@value="Stopped"]') is None):
+        raise RuntimeError("DB2 primitives were not created in the expected initially stopped group")
+    print_pass("create_configure_db2: Created three primitives and g-mcp-db2 and verified their configuration.")
+
+
+def test_cleanup_configure_db2(invoke: ToolCaller) -> None:
+    stop_and_delete_resource(invoke, "g-mcp-db2", "group")
+    stop_and_delete_resource(invoke, "mcp-db2", "primitive")
+    stop_and_delete_resource(invoke, "db2-fs", "primitive")
+    stop_and_delete_resource(invoke, "db2-virtual-ip", "primitive")
+    wait_for_resource("mcp-db2", present=False)
+    wait_for_resource("db2-fs", present=False)
+    wait_for_resource("db2-virtual-ip", present=False)
+    configuration = subprocess.run(["cibadmin", "--query"], capture_output=True, check=True, timeout=10)
+    root = ElementTree.fromstring(configuration.stdout)
+    if (root.find('.//group[@id="g-mcp-db2"]') is not None
+            or root.find('.//primitive[@id="mcp-db2"]') is not None
+            or root.find('.//primitive[@id="db2-fs"]') is not None
+            or root.find('.//primitive[@id="db2-virtual-ip"]') is not None):
+        raise RuntimeError("DB2 cleanup left its group or primitives configured")
+    print_pass("delete_configure_group/primitive: Removed g-mcp-db2 and all three DB2 primitives.")
+
+
 def hawk_environment(password: str) -> dict[str, str]:
     env = {
         **os.environ,
@@ -375,6 +419,8 @@ def run_tests(password: str, virtual_ip: str | None = None) -> None:
             test_cleanup_configure_email(invoke)
             test_create_configure_mysql(invoke)
             test_cleanup_configure_mysql(invoke)
+            test_create_configure_db2(invoke)
+            test_cleanup_configure_db2(invoke)
 
 
 def run_resource_tests(invoke: ToolCaller, resource_id: str, first: dict[str, str], second: dict[str, str]) -> None:
